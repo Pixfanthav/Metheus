@@ -19,13 +19,13 @@ Metheus-D is a technical demonstration. It offers fewer models than Metheus, it 
 
 ## Supported chips
 
-So far Metheus-D has been checked on Galaxy tablets only.
+So far Metheus-D has been checked on Galaxy tablets only, with the Dimensity 9300+, 9400+ and 9500.
 
 |Chip|Example devices|Anima|Klein 4B|
 |---|---|---|---|
-|Dimensity 9300+|Galaxy Tab S10+, S10 Ultra|works|works|
-|Dimensity 9400+|Galaxy Tab S11, S11 Ultra|works|works|
-|Dimensity 9500|Galaxy Tab S12+, S12 Ultra|works|works|
+|Dimensity 9300 series|Galaxy Tab S10+, S10 Ultra|works|works|
+|Dimensity 9400 series|Galaxy Tab S11, S11 Ultra|works|works|
+|Dimensity 9500 series|Galaxy Tab S12+, S12 Ultra|works|works|
 
 Other Dimensity chips, and devices from other makers, are not tested. If you try one, please share the log (see below), whether or not an image was generated.
 
