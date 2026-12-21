@@ -8,7 +8,7 @@ Metheus(예전 이름 Kroma)는 Snapdragon 폰의 NPU로 이미지 생성 모델
 
 0.12.0은 베타입니다. 확인한 기기가 많지 않으니 문제가 생기면 알려 주세요.
 
-[**APK 다운로드**](../../releases/latest) · [**텔레그램**](https://t.me/+hIkBf_hlX280NjM1) · [**작동 방식**](docs/HOW_IT_WORKS.md) · [**문제 신고**](../../issues)
+[**Snapdragon용 다운로드**](../../releases/latest) · [**MediaTek용 다운로드**](../../releases/tag/d-v0.1.1) · [**작동 방식**](docs/HOW_IT_WORKS.md) · [**문제 신고**](../../issues)
 
 ![Metheus로 만든 이미지](docs/showcase.jpg)
 
@@ -49,6 +49,8 @@ Metheus(예전 이름 Kroma)는 Snapdragon 폰의 NPU로 이미지 생성 모델
 RAM 12GB 이상인 Snapdragon 폰을 권장하며, RAM 8GB 기기에선 테스트되지 않았습니다. 이미지 모델은 앱의 자체 NPU 엔진인 [Kengine](https://github.com/Pixfanthav/Kengine)으로 돌며, 칩 제조사의 AI 런타임이나 SDK를 쓰지 않습니다.
 
 Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원합니다. 8s Gen 4·8s Gen 3 폰은 INT8 전용 경로로 Anima, MOSS-Image, FLUX.2 Klein, Krea 2를 지원하고, Z-Image는 1408×1408까지 시험 지원합니다. 7+ Gen 3·7 Gen 4 폰은 Anima만 시험 지원하며, 7 Gen 4는 INT8 전용 경로로 돕니다. 이 칩들에서는 SDXL·업스케일·YuE2를 제공하지 않으며, 7+ Gen 3·7 Gen 4에서는 Z-Image도 제공하지 않습니다. 시험 지원 칩은 아직 실기기에서 확인하지 못했습니다. 써 보신 분은 이미지 생성 여부에 관계없이 설정 → 로그 보내기로 로그를 공유해 주세요.
+
+별도 판인 Metheus-D는 MediaTek Dimensity 9300 시리즈, 9400 시리즈, 9500 시리즈 기기의 NPU에서 Anima Turbo와 FLUX.2 Klein 4B Turbo를 돌립니다(Galaxy 태블릿의 9300+, 9400+, 9500에서 확인). 기술 실증판이며 자세한 내용은 [Metheus-D](README-D.md)를 보세요.
 
 저희가 아는 한, Metheus는 2026년 12월 기준 휴대폰에서 이미지를 생성하는 가장 빠른 안드로이드 앱입니다. 같은 칩에서 같은 모델·크기·스텝으로 비교했을 때 다른 앱들이 공개한 시간보다 빠릅니다([비교](docs/RELATED-WORK.md)).
 
@@ -126,6 +128,6 @@ Metheus는 아래 모델과 도구를 바탕으로 만들었습니다. 전체 �
 
 앱은 GPL-3.0 라이선스를 따릅니다(`LICENSE`, `LICENSE.NOTE.md`). 모델은 저마다 라이선스가 따로 있으며, 전문은 `app/src/main/assets/`의 `NOTICE.txt`와 `*_LICENSE.txt`에 있습니다. Anima, FLUX.2 Klein 9B, YuE2는 비상업 용도로만 쓸 수 있습니다. Metheus는 독립 프로젝트로, 위 모델의 제작사가 만들거나 보증한 앱이 아닙니다.
 
-Snapdragon은 Qualcomm Incorporated의 상표입니다. Metheus는 Qualcomm과 제휴 관계가 없으며 Qualcomm의 보증을 받지 않았습니다.
+Snapdragon은 Qualcomm Incorporated의 상표입니다. Metheus는 Qualcomm과 제휴 관계가 없으며 Qualcomm의 보증을 받지 않았습니다. MediaTek과 Dimensity는 MediaTek Inc.의 상표입니다. Metheus는 MediaTek과 제휴 관계가 없으며 MediaTek의 보증을 받지 않았습니다.
 
 개발 과정에 AI가 사용되었습니다.
