@@ -8,7 +8,7 @@ Metheus (formerly Kroma) is an Android app that runs image generation models on 
 
 0.12.1 is a beta: it has been checked on only a few phones, so please report what goes wrong.
 
-[**Download the APK**](../../releases/latest) · [**Telegram group**](https://t.me/+hIkBf_hlX280NjM1) · [**How it works**](docs/HOW_IT_WORKS.md) · [**Report a problem**](../../issues)
+[**Download the APK**](../../releases/latest) · [**Telegram group**](https://t.me/+hIkBf_hlX280NjM1) · [**How it works**](docs/HOW_IT_WORKS.md) · [**Report a problem**](../../issues) · [**Metheus-D**](README-D.md)
 
 ![Images made with Metheus](docs/showcase.jpg)
 
@@ -50,6 +50,8 @@ You choose the models to download inside the app, and it shows the size before d
 A Snapdragon phone with 12 GB of RAM or more is recommended; phones with 8 GB have not been tested. The image models run on the app's own NPU engine, [Kengine](https://github.com/Pixfanthav/Kengine), without a chip maker's AI runtime or SDK.
 
 Snapdragon 8 Gen 5 phones have trial support on the same engine as the 8 Elite Gen 5. 8s Gen 4 and 8s Gen 3 phones are supported on an INT8-only path for Anima, MOSS-Image, FLUX.2 Klein and Krea 2, and have trial support for Z-Image up to 1408×1408. 7+ Gen 3 and 7 Gen 4 phones have trial support for Anima only, 7 Gen 4 on the INT8-only path. SDXL, the upscaler and YuE2 are not offered on these chips, and Z-Image is not offered on 7+ Gen 3 and 7 Gen 4. The trial chips have not been confirmed on a real phone yet. If you try one, please share the log with Settings → Send the log, whether or not an image was generated.
+
+Metheus-D, a separate edition, runs Anima Turbo and FLUX.2 Klein 4B Turbo on the NPU of MediaTek Dimensity 9300+, 9400+ and 9500 devices (checked on Galaxy tablets). It is a technical demonstration: see [Metheus-D](README-D.md).
 
 As far as we know, Metheus is the fastest Android app for generating images on a phone as of December 2026: for the same model, size and steps on the same chip, it is faster than the times other apps publish ([comparison](docs/RELATED-WORK.md)).
 
@@ -127,6 +129,6 @@ See [docs/BUILDING.md](docs/BUILDING.md). The NPU engine is developed in a separ
 
 The app is under the GPL-3.0 license (`LICENSE`, `LICENSE.NOTE.md`). Each model has its own license; the full texts are in `NOTICE.txt` and `*_LICENSE.txt` in `app/src/main/assets/`. Anima, FLUX.2 Klein 9B and YuE2 may be used for non-commercial purposes only. Metheus is an independent project, not made or endorsed by the makers of the models above.
 
-Snapdragon is a trademark of Qualcomm Incorporated. Metheus is not affiliated with Qualcomm and is not endorsed by Qualcomm.
+Snapdragon is a trademark of Qualcomm Incorporated. Metheus is not affiliated with Qualcomm and is not endorsed by Qualcomm. MediaTek and Dimensity are trademarks of MediaTek Inc. Metheus is not affiliated with MediaTek and is not endorsed by MediaTek.
 
 AI was used during development.
