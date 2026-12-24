@@ -410,6 +410,7 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
                    else dspRetry("text encoder") { nKteOpenEx(a, dir.absolutePath, base.absolutePath) }.takeIf { it != 0L }?.let { Kte(it) } }
         @JvmStatic private external fun nKteOpenEx(arch: String, dir: String, baseOrCfg: String?): Long
         @JvmStatic private external fun nKteEncode(h: Long, emb: String, ids: IntArray, out: FloatArray): Int
+        @JvmStatic private external fun nKteEncodeTo(h: Long, emb: String, ids: IntArray, out: java.nio.FloatBuffer): Int
         // Krea 2 edit: the encoder with pictures in the prompt (ids -1 where a vision row goes, in order), the 3 x T MRoPE
         // positions (t, h, w rows) and the vision tower's DeepStack features [3 x nvis x 2560], added after layers 0..2
         @JvmStatic private external fun nKteEncodeGrounded(h: Long, emb: String, ids: IntArray, vis: FloatArray?, pos: IntArray?, ds: FloatArray?, out: FloatArray): Int
@@ -426,10 +427,10 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
         }
         @JvmStatic private external fun nMossRefine(arch: String, aux: Long, hidden: FloatArray, t: Int, woffs: LongArray, boffs: LongArray, noffs: LongArray, ph: FloatArray?, out: FloatArray): Int
         @JvmStatic private external fun nK2Bake(base: String, lora: String, out: String, nb: Int, strength: Float): Int
-        @JvmStatic private external fun nK2Txt(arch: String, onnx: String, offs: LongArray, cond: FloatArray, s: Int,
-                                               loraA: Array<FloatArray?>?, loraB: Array<FloatArray?>?, out: FloatArray): Int
-        /** Krea 2 txtfusion + txtmlp on the DSP (FP16 / 8s INT8), returning false to fall back to ORT CPU. */
-        fun k2Txt(onnx: File, cond: FloatArray, s: Int, loraA: Array<FloatArray?>?, loraB: Array<FloatArray?>?, out: FloatArray): Boolean {
+        @JvmStatic private external fun nK2Txt(arch: String, onnx: String, offs: LongArray, cond: java.nio.FloatBuffer, s: Int,
+                                                   loraA: Array<String?>?, loraB: Array<String?>?, strength: Float, out: FloatArray): Int
+        /** Krea 2 txtfusion + txtmlp on the DSP, false to fall back to ORT on the CPU. [cond]: a direct buffer; [loraA], [loraB]: the paths of the 35 Linears' .f16 pairs, null where there is none */
+        fun k2Txt(onnx: File, cond: java.nio.FloatBuffer, s: Int, loraA: Array<String?>?, loraB: Array<String?>?, strength: Float, out: FloatArray): Boolean {
             val a = arch(Chip.detect()) ?: return false
             if (!loaded || !onnx.isFile) return false
             val js = runCatching { org.json.JSONObject(Lang.res().assets.open("txt2_offsets.json").use { it.readBytes().toString(Charsets.UTF_8) }) }.getOrNull() ?: return false
@@ -450,7 +451,7 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
                 val arr = p.optJSONArray(keys[i]) ?: return false
                 offs[i] = arr.getLong(0)
             }
-            return nK2Txt(a, onnx.absolutePath, offs, cond, s, loraA, loraB, out) == 0
+            return nK2Txt(a, onnx.absolutePath, offs, cond, s, loraA, loraB, strength, out) == 0
         }
         @JvmStatic private external fun nK2Vis(arch: String, onnx: String, pat: FloatArray, pos: FloatArray, rot: FloatArray,
                                                n: Int, merged: FloatArray, ds: FloatArray): Int
@@ -488,6 +489,8 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
             val r = nKteEncode(h, emb.absolutePath, ids, out)
             if (r != 0) error("text encoder failed ($r)"); return out
         }
+        /** the same into [out], a direct buffer */
+        fun encodeTo(emb: File, ids: IntArray, out: java.nio.FloatBuffer) { val r = nKteEncodeTo(h, emb.absolutePath, ids, out); if (r != 0) error("text encoder failed ($r)") }
         /** with pictures: [ids] has -1 for each vision row (vis.size / 2560 of them), [pos] the 3 x ids.size MRoPE positions,
          *  [ds] the DeepStack features [3 x nvis x 2560] */
         fun encodeGrounded(emb: File, ids: IntArray, vis: FloatArray, pos: IntArray, ds: FloatArray, outputs: Int = 12, d: Int = 2560): FloatArray {

@@ -65,13 +65,15 @@ class KreaGen(
     }
     private fun t(a: FloatArray, vararg shape: Long) = OnnxTensor.createTensor(env, FloatBuffer.wrap(a), shape)
     private fun floats(o: Any): FloatArray { val b = (o as OnnxTensor).floatBuffer; val a = FloatArray(b.remaining()); b.get(a); return a }
-    /** a .f16 file as floats (the LoRA pairs LoraImport writes) */
-    private fun readF16(f: File): FloatArray {
-        val b = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        return FloatArray(b.limit()) { val h = b.get(it).toInt() and 0xFFFF
-            val e = (h shr 10) and 0x1F; val m = h and 0x3FF; val sg = if (h and 0x8000 != 0) -1f else 1f
-            sg * when (e) { 0 -> m * 5.9604645e-8f; 31 -> if (m == 0) Float.POSITIVE_INFINITY else Float.NaN
-                            else -> Math.scalb((1024 + m).toFloat(), e - 25) } }
+    /** a .f16 file as floats times [by] (the LoRA pairs LoraImport writes), outside the Java heap: [held] closes it */
+    private fun readF16(f: File, by: Float, held: MutableList<OffHeap>): FloatBuffer {
+        val o = OffHeap((f.length() / 2).toInt()).also { held += it }.floats
+        java.io.FileInputStream(f).channel.use { c -> val b = c.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, c.size()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            while (b.hasRemaining()) { val h = b.get().toInt() and 0xFFFF
+                val e = (h shr 10) and 0x1F; val m = h and 0x3FF; val sg = if (h and 0x8000 != 0) -1f else 1f
+                o.put(by * sg * when (e) { 0 -> m * 5.9604645e-8f; 31 -> if (m == 0) Float.POSITIVE_INFINITY else Float.NaN
+                                           else -> Math.scalb((1024 + m).toFloat(), e - 25) }) } }
+        o.rewind(); return o
     }
     private fun readF32(f: File): FloatArray {
         val bb = ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
@@ -79,8 +81,8 @@ class KreaGen(
     }
 
     // ---------------------------------------------------------------- text
-    /** Prompt -> the 12 tapped Qwen3 hidden states per token, cond [S*12*2560], and S. */
-    private fun encodeCond(prompt: String, qtok: QwenTok, vis: List<KreaEdit.Vis>? = null): Pair<FloatArray, Int> {
+    /** Prompt -> the 12 tapped Qwen3 hidden states per token, cond [S*12*2560] (to be closed), and S. */
+    private fun encodeCond(prompt: String, qtok: QwenTok, vis: List<KreaEdit.Vis>? = null): Pair<OffHeap, Int> {
         val tpl = org.json.JSONObject(File(kdir, "template.json").readText())
         fun ints(k: String) = tpl.getJSONArray(k).let { a -> IntArray(a.length()) { a.getInt(it) } }
         val pre = ints("prefix"); val suf = ints("suffix"); val body = qtok.encode(prompt).map { it.toInt() }.toIntArray()
@@ -98,25 +100,29 @@ class KreaGen(
         // the encoder on the DSP (the converted encoder's folder)
         fun dsp() = Engine.openKte(File(kdir, "kte")) ?: error("the text encoder could not open krea/kte")
         status(tr(dev.kroma.open.R.string.preparing))
-        val ids: IntArray; val all: FloatArray
-        if (vis == null) { ids = pre + cut + suf; all = EncKeep.of("text", log, "krea", File(kdir, "kte"), File(kdir, "embed.f16"), ids) { dsp().use { it.encode(File(kdir, "embed.f16"), ids) } } }
+        val ids: IntArray; val all: FloatBuffer; var big: OffHeap? = null
+        if (vis == null) { ids = pre + cut + suf
+            // a long text's states (12 x 2560 a token) stay outside the Java heap
+            if (ids.size > 800) { big = OffHeap(12 * ids.size * hid); all = big.floats; try { dsp().use { it.encodeTo(File(kdir, "embed.f16"), ids, all) } } catch (e: Throwable) { big.close(); throw e } }
+            else all = FloatBuffer.wrap(EncKeep.of("text", log, "krea", File(kdir, "kte"), File(kdir, "embed.f16"), ids) { dsp().use { it.encode(File(kdir, "embed.f16"), ids) } }) }
         else {
             val (gi, pos) = KreaEdit.idsAndPos(pre, cut, suf, vis); ids = gi
             val nv = vis.sumOf { it.m }; val v = FloatArray(nv * hid); val ds = FloatArray(3 * nv * hid); var at = 0
             for (x in vis) { System.arraycopy(x.merged, 0, v, at * hid, x.m * hid)
                 for (l in 0 until 3) System.arraycopy(x.ds, l * x.m * hid, ds, (l * nv + at) * hid, x.m * hid); at += x.m }
-            all = dsp().use { it.encodeGrounded(File(kdir, "embed.f16"), ids, v, pos, ds) }
+            all = FloatBuffer.wrap(dsp().use { it.encodeGrounded(File(kdir, "embed.f16"), ids, v, pos, ds) })
         }
         val n = ids.size
         val S = n - te
-        val cond = FloatArray(S * 12 * hid)
-        for (s in 0 until S) for (l in 0 until 12)
-            System.arraycopy(all, (l * n + te + s) * hid, cond, (s * 12 + l) * hid, hid)
+        val cond = OffHeap(S * 12 * hid); val row = FloatArray(hid)
+        for (s in 0 until S) for (l in 0 until 12) { all.position((l * n + te + s) * hid); all.get(row); cond.floats.put(row) }
+        cond.floats.rewind(); big?.close()
         return cond to S
     }
 
     /** cond -> txt [max(S,T)*D] (zero-padded to T rows): txtfusion + txtmlp. Its LoRA inputs get rank-1 zeros. */
-    private fun fuse(cond: FloatArray, S: Int): FloatArray {
+    private fun fuse(states: OffHeap, S: Int): FloatArray = states.use { fuse(it.floats, S) }
+    private fun fuse(cond: FloatBuffer, S: Int): FloatArray {
         val hid = 2560
         val meta = org.json.JSONObject(File(kdir, "txt2_meta.json").readText()).getJSONArray("lora_inputs")
         val txt = FloatArray(maxOf(S, T) * D); var textLo = 0
@@ -128,8 +134,8 @@ class KreaGen(
         // Try DSP kblock_lin path first (works on both FP16 and 8s INT8; avoids 1.6 GB ORT session)
         run {
             val nLin = meta.length()
-            val la = if (lora != null) arrayOfNulls<FloatArray>(nLin) else null
-            val lb = if (lora != null) arrayOfNulls<FloatArray>(nLin) else null
+            val la = if (lora != null) arrayOfNulls<String>(nLin) else null
+            val lb = if (lora != null) arrayOfNulls<String>(nLin) else null
             var dspLo = 0; var dspBad = 0
             if (lora != null && la != null && lb != null) {
                 for (i in 0 until nLin) {
@@ -150,21 +156,20 @@ class KreaGen(
                     }
                     val r = if (fa != null && fb != null) (fa.length() / 2 / inD).toInt() else 0
                     if (r in 1..4096 && fa!!.length() == r.toLong() * inD * 2 && fb!!.length() == outD.toLong() * r * 2) {
-                        val av = readF16(fa); val bv = readF16(fb)
-                        if (loraStrength != 1f) for (k in bv.indices) bv[k] *= loraStrength
-                        la[i] = av; lb[i] = bv; dspLo++
+                        la[i] = fa.path; lb[i] = fb.path; dspLo++
                     } else if (fa != null || fb != null) dspBad++     // a pair the DSP path can't take: it would be left out silently
                 }
             }
             if (dspBad > 0) log("  text LoRA: $dspBad Linear(s) not in the DSP's shapes, the encoder runs on the CPU")
-            if (dspBad == 0 && Engine.k2Txt(onnxFile, cond, S, la, lb, txt)) {
+            if (dspBad == 0 && Engine.k2Txt(onnxFile, cond, S, la, lb, loraStrength, txt)) {
                 if (dspLo > 0) log("  text LoRA: $dspLo Linears")
                 return txt
             }
         }
-        env.createSession(onnxFile.absolutePath, cpuOpts()).use { s ->
+        val held = ArrayList<OffHeap>()
+        try { env.createSession(onnxFile.absolutePath, cpuOpts()).use { s ->
             val feeds = LinkedHashMap<String, OnnxTensor>()
-            feeds["cond"] = t(cond, 1, S.toLong(), 12L * hid)
+            feeds["cond"] = OnnxTensor.createTensor(env, cond, longArrayOf(1, S.toLong(), 12L * hid))
             for (i in 0 until meta.length()) {
                 val name = meta.getString(i).replace('.', '_')
                 val a = s.inputInfo["${name}_A"]!!.info as ai.onnxruntime.TensorInfo
@@ -176,9 +181,8 @@ class KreaGen(
                 val inD = a.shape[1].toInt(); val outD = b.shape[0].toInt()
                 val r = if (fa != null && fb != null) (fa.length() / 2 / inD).toInt() else 0
                 if (r in 1..4096 && fa!!.length() == r.toLong() * inD * 2 && fb!!.length() == outD.toLong() * r * 2) {
-                    val av = readF16(fa); val bv = readF16(fb)
-                    if (loraStrength != 1f) for (k in bv.indices) bv[k] *= loraStrength
-                    feeds["${name}_A"] = t(av, r.toLong(), a.shape[1]); feeds["${name}_B"] = t(bv, b.shape[0], r.toLong())
+                    feeds["${name}_A"] = OnnxTensor.createTensor(env, readF16(fa, 1f, held), longArrayOf(r.toLong(), a.shape[1]))
+                    feeds["${name}_B"] = OnnxTensor.createTensor(env, readF16(fb, loraStrength, held), longArrayOf(b.shape[0], r.toLong()))
                     textLo++
                 } else {
                     feeds["${name}_A"] = t(FloatArray(inD), 1, a.shape[1])
@@ -188,7 +192,7 @@ class KreaGen(
             s.run(feeds).use { r -> System.arraycopy(floats(r[0]), 0, txt, 0, S * D) }
             if (textLo > 0) log("  text LoRA: $textLo Linears")
             feeds.values.forEach { it.close() }
-        }
+        } } finally { held.forEach { it.close() } }
         return txt
     }
 
@@ -251,9 +255,9 @@ class KreaGen(
         // reaches the step's sigma, else the picture is put back noised to that sigma -- a soft edge is redrawn in the last steps only,
         // so it joins what stays instead of being a blend of two pictures. At the end (sigma 0) every masked cell keeps what was drawn.
         fun keepOut(s: Float) { if (n0 != null) { val hw = LH * LW; for (j in 0 until LAT) { val m = mask!![j % hw]; if (m <= 0f || m < s) x[j] = s * n0[j] + (1 - s) * init!![j] } } }
-        // Every big tensor lives in native (direct) memory: one [L,6144] fp32 activation is 104MB and the Java heap is capped.
+        // the rows [L,6144] (104MB at 1024 x 1024) live outside the Java heap ([OffHeap]), which is capped; the small ones are direct
         fun direct(n: Int): FloatBuffer = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        val seq = direct(Lr * D)
+        val held = ArrayList<OffHeap>(); fun rows(n: Int): FloatBuffer = OffHeap(n * D).also { held += it }.floats
         val tvecBuf = direct(36864)
         // the references' modulation: the time path at 0 (with a time LoRA, its own)
         val tvec0Buf = if (!edit) null else direct(36864).also { b ->
@@ -280,22 +284,26 @@ class KreaGen(
                 sinBuf.put(row)
             }
         }
-        val padRows = FloatArray((Lr - TR - NI - NRS - extra) * D)
+        val none = FloatArray(64 * D); fun FloatBuffer.zeros(rows: Int) { var n = rows; while (n > 0) { val m = minOf(64, n); put(none, 0, m * D); n -= m } }
+        val padRows = Lr - TR - NI - NRS - extra
         val txtR = if (edit) FloatArray(TR * D).also { System.arraycopy(txt, 0, it, 0, minOf(txt.size, TR * D)) } else txt
         fun outer(n: String) = (if (loraSet != null && LoraImport.hasOuter(setDirs, "$n.")) Engine.bakeOuter(kdir, n, loraSet, log) else null) ?: File(kdir, "$n.onnx")
         val first = env.createSession(outer("first").absolutePath, cpuOpts())
         val last = env.createSession(outer("last").absolutePath, cpuOpts())
         val keng = Engine.openK2(Custom.engineDir(bundle.parentFile!!, "krea")?.also { log("  model: ${it.parentFile?.name}") } ?: File(bundle, "engine"), Lr, lora, loraStrength, log, loraSet)
             ?: error(Engine.loraError ?: "the engine could not open the Krea 2 blocks")
+        /** [n] patches of 64, embedded into rows: a part at a time, as each part's output passes through the Java heap */
+        fun embed(p: FloatArray, n: Int, to: FloatBuffer) { var a = 0; while (a < n) { val m = minOf(1024, n - a)
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(p, a * 64, m * 64), longArrayOf(1, m.toLong(), 64)).use { pt -> first.run(mapOf("p" to pt)).use { r -> to.put((r[0] as OnnxTensor).floatBuffer) } }; a += m } }
         try {
             // the references' rows: their clean latents through the patch embedding, the same every step
-            val refRows = FloatArray(NRS * D); run { var at = 0
+            val seq = rows(Lr)
+            val refRows = if (NRS > 0) rows(NRS) else null; run {
                 for ((z, rw, rh) in refLat) { val lh = rh / 8; val lw = rw / 8; val g1 = rh / 16; val g2 = rw / 16; val n = g1 * g2
                     val p = FloatArray(n * 64)
                     for (yy in 0 until g1) for (xx in 0 until g2) for (c in 0 until 16) for (ph in 0..1) for (pw in 0..1)
                         p[(yy * g2 + xx) * 64 + c * 4 + ph * 2 + pw] = z[(c * lh + 2 * yy + ph) * lw + 2 * xx + pw]
-                    t(p, 1, n.toLong(), 64).use { pt -> first.run(mapOf("p" to pt)).use { r -> (r[0] as OnnxTensor).floatBuffer.get(refRows, at * D, n * D) } }
-                    at += n } }
+                    embed(p, n, refRows!!) } }
             // a stop mid-step abandons that step and returns: the caller decides by doneSteps what to keep
             // extended mode: another sampler, or guidance (the model run again on the negative prompt, engine only)
             val i0 = if (init != null) from else 0
@@ -309,9 +317,9 @@ class KreaGen(
             fun velocityWith(p: FloatArray, tx: FloatArray, sx: Int, i: Int): FloatArray {
                 val ex = minOf(maxOf(0, sx - T), Lr - T - NI)     // a negative longer than the prompt: cut to the rows there are
                 seq.clear(); seq.put(tx, 0, T * D)
-                t(p, 1, NI.toLong(), 64).use { pt -> first.run(mapOf("p" to pt)).use { r -> seq.put((r[0] as OnnxTensor).floatBuffer) } }
+                embed(p, NI, seq)
                 if (ex > 0) seq.put(tx, T * D, ex * D)
-                val pad = FloatArray((Lr - T - NI - ex) * D); if (pad.isNotEmpty()) seq.put(pad)
+                seq.zeros(Lr - T - NI - ex)
                 tvecBuf.clear(); tvecBuf.put(tvecAll, i * 36864, 36864)
                 Engine.withProgress({ keng.progress() }, 28, { b -> onUnit?.invoke(i, 28 + b, 56) }) {
                     keng.step(seq, tvecBuf, cosBuf, sinBuf, minOf(sx, T), T, T + NI + ex, Lr) }
@@ -329,10 +337,10 @@ class KreaGen(
                 for (yy in 0 until gh) for (xx in 0 until gw) for (c in 0 until 16) for (ph in 0..1) for (pw in 0..1)
                     p[(yy * gw + xx) * 64 + c * 4 + ph * 2 + pw] = x[(c * LH + 2 * yy + ph) * LW + 2 * xx + pw]
                 seq.clear(); seq.put(txtR, 0, TR * D)
-                t(p, 1, NI.toLong(), 64).use { pt -> first.run(mapOf("p" to pt)).use { r -> seq.put((r[0] as OnnxTensor).floatBuffer) } }
-                if (NRS > 0) seq.put(refRows)                    // an edit's references after the picture
+                embed(p, NI, seq)
+                if (refRows != null) { refRows.rewind(); seq.put(refRows) }                    // an edit's references after the picture
                 if (extra > 0) seq.put(txt, T * D, extra * D)    // the text beyond T, in the first spare slots
-                if (padRows.isNotEmpty()) seq.put(padRows)       // the rest of the spare slots start each step at 0
+                seq.zeros(padRows)       // the rest of the spare slots start each step at 0
                 tvecBuf.clear(); tvecBuf.put(tvecAll, i * 36864, 36864)
                 if (stop()) break@stepLoop
                 // with guidance the negative pass follows (velocityWith): the step counts 56 blocks, the second 28 there
@@ -390,7 +398,7 @@ class KreaGen(
                 onStep(i + 1, System.currentTimeMillis() - t0)
             }
             prof.line()?.let(log)
-        } finally { first.close(); last.close(); keng.close() }
+        } finally { first.close(); last.close(); keng.close(); held.forEach { it.close() } }
         if (doneSteps == st) keepOut(0f)
         return x
     }
