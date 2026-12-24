@@ -6,9 +6,9 @@
 
 Metheus (formerly Kroma) is an Android app that runs image generation models on the NPU of Snapdragon phones. It can run the image models with their fp16 weights as they are, or in INT8 when you want them faster. Prompts and generated images are never sent outside the phone.
 
-0.12.1 is a beta: it has been checked on only a few phones, so please report what goes wrong.
+0.13.0 is a beta: it has been checked on only a few phones, so please report what goes wrong.
 
-[**Download for Snapdragon**](../../releases/latest) · [**Download for MediaTek**](../../releases/tag/d-v0.1.1) · [**Download for some Galaxy phones**](README-E.md) · [**How it works**](docs/HOW_IT_WORKS.md) · [**Report a problem**](../../issues)
+[**Download for Snapdragon**](../../releases/latest) · [**Download for MediaTek**](../../releases/tag/d-v0.2.0) · [**Download for some Galaxy phones**](README-E.md) · [**How it works**](docs/HOW_IT_WORKS.md) · [**Report a problem**](../../issues)
 
 ![Images made with Metheus](docs/showcase.jpg)
 
@@ -53,7 +53,7 @@ Snapdragon 8 Gen 5 phones have trial support on the same engine as the 8 Elite G
 
 Metheus-D, a separate edition, runs Anima Turbo and FLUX.2 Klein 4B Turbo on the NPU of MediaTek Dimensity 9300 series, 9400 series and 9500 series devices (checked on Galaxy tablets with the 9300+, 9400+ and 9500). It is a technical demonstration: see [Metheus-D](README-D.md).
 
-Metheus-E, another separate edition, runs Anima Turbo and FLUX.2 Klein 4B Turbo on the NPU of the Galaxy S26, S26+, Z Flip8, Z Flip7 and S26 FE (the S26 FE is not checked yet). It is a technical demonstration: see [Metheus-E](README-E.md).
+Metheus-E, another separate edition, runs Anima Turbo and FLUX.2 Klein 4B Turbo on the NPU of the Galaxy S26, S26+, Z Flip8, Z Flip7 and S26 FE. It is a technical demonstration: see [Metheus-E](README-E.md).
 
 As far as we know, Metheus is the fastest Android app for generating images on a phone as of December 2026: for the same model, size and steps on the same chip, it is faster than the times other apps publish ([comparison](docs/RELATED-WORK.md)).
 

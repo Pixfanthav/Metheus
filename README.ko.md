@@ -8,7 +8,7 @@ Metheus(예전 이름 Kroma)는 Snapdragon 폰의 NPU로 이미지 생성 모델
 
 0.12.0은 베타입니다. 확인한 기기가 많지 않으니 문제가 생기면 알려 주세요.
 
-[**Snapdragon용 다운로드**](../../releases/latest) · [**MediaTek용 다운로드**](../../releases/tag/d-v0.1.1) · [**작동 방식**](docs/HOW_IT_WORKS.md) · [**문제 신고**](../../issues)
+[**Snapdragon용 다운로드**](../../releases/latest) · [**MediaTek용 다운로드**](../../releases/tag/d-v0.2.0) · [**작동 방식**](docs/HOW_IT_WORKS.md) · [**문제 신고**](../../issues)
 
 ![Metheus로 만든 이미지](docs/showcase.jpg)
 

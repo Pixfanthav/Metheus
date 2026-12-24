@@ -8,7 +8,7 @@ As far as we know, as of December 2026, Metheus-E is the first app from outside 
 
 Metheus-E is a technical demonstration. It offers fewer models than Metheus, it has been checked on only a few phones, and updates are not promised.
 
-[**Download the APK**](../../releases/tag/e-v0.1.1) · [**Source code**](https://github.com/Pixfanthav/Metheus-E) · [**Report a problem**](../../issues) · [**Comparison with other apps**](docs/RELATED-WORK-E.md)
+[**Download the APK**](../../releases/tag/e-v0.2.0) · [**Source code**](https://github.com/Pixfanthav/Metheus-E) · [**Report a problem**](../../issues) · [**Comparison with other apps**](docs/RELATED-WORK-E.md)
 
 ## Features
 
@@ -24,7 +24,7 @@ Metheus-E is a technical demonstration. It offers fewer models than Metheus, it 
 |Galaxy S26, S26+|SM-S942N, SM-S947N|works|works|
 |Galaxy Z Flip8|SM-F776B, SM-F776N|works|works|
 |Galaxy Z Flip7|SM-F766N|works|works|
-|Galaxy S26 FE|SM-S741N|expected to work, not checked yet|expected to work, not checked yet|
+|Galaxy S26 FE|SM-S741N|works|works|
 
 Other model numbers of these phones have not been checked. Phones that are not in this table are not supported by this edition; many of them are supported by [Metheus](README.md#supported-phones) itself. If you try one of the phones above, please share the log (see below), whether or not an image was generated.
 

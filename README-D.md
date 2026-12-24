@@ -8,7 +8,7 @@ As far as we know, as of December 2026, Metheus-D is the first open-source app t
 
 Metheus-D is a technical demonstration. It offers fewer models than Metheus, it has been checked on only a few devices, and updates are not promised.
 
-[**Download the APK**](../../releases/tag/d-v0.1.1) · [**Source code**](https://github.com/Pixfanthav/Metheus-D) · [**Report a problem**](../../issues) · [**Comparison with other apps**](docs/RELATED-WORK-D.md)
+[**Download the APK**](../../releases/tag/d-v0.2.0) · [**Source code**](https://github.com/Pixfanthav/Metheus-D) · [**Report a problem**](../../issues) · [**Comparison with other apps**](docs/RELATED-WORK-D.md)
 
 ## Features
 
@@ -32,7 +32,7 @@ Other Dimensity chips, and devices from other makers, are not tested. If you try
 ## How it works
 
 * The image model runs on the NPU through the device's own NPU runtime, which the app opens at run time. No vendor library is included in the APK.
-* The engine is in [Metheus-D](https://github.com/Pixfanthav/Metheus-D), in `app/src/d/cpp`. The text encoder and the VAE run on the CPU for now.
+* The engine is in [Metheus-D](https://github.com/Pixfanthav/Metheus-D), in `app/src/d/cpp`. The VAE runs on the NPU too; the text encoder runs on the CPU.
 
 ## When something goes wrong
 
