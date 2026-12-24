@@ -57,7 +57,7 @@ class GenService : Service() {
         }
 
         private fun openApp(ctx: Context) = PendingIntent.getActivity(ctx, 0,
-            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(ctx, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         private fun progress(ctx: Context, text: String, cur: Int, max: Int): Notification {

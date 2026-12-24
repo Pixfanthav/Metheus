@@ -27,17 +27,18 @@ object Advanced {
     /** MOSS-Image: HaDeS-MOSS-Turbo (DeVilDoNia, Apache-2.0, LoRAs on the SFT: "turbo8" 8-step v0.7, "turbo4" 4-step v0.6; euler, simple,
      *  shift 5, CFG 1 fixed) first; then the shared flow samplers for the model as it was released (SFT, or a fine-tune of it: CFG 3, shift 5, 30-50 steps) */
     val SAMPLERS_MOSS = listOf("turbo8", "turbo4") + SAMPLERS
-    fun samplers() = if (kind == "moss") SAMPLERS_MOSS else SAMPLERS
+    /** a fine-tune with a speed-up already merged in is not offered the turbo LoRAs: a second one on top spoils the picture */
+    fun samplers() = if (kind == "moss" && !mergedOf(custom("moss"))) SAMPLERS_MOSS else SAMPLERS
     val SCHEDULERS = Sched.NAMES
     /** Krea 2: its own schedule (the turbo's fixed sigmas, "krea") first, then the shared ones */
     val SCHEDULERS_KREA = listOf("krea") + Sched.NAMES
     fun schedulers() = if (kind == "krea") SCHEDULERS_KREA else SCHEDULERS
     /** a schedule's name on screen: "krea" is Krea 2 Turbo's own fixed schedule (the one it was distilled on) */
     fun schedLabel(n: String) = if (n == "krea") tr(R.string.krea_turbo) else n
-    /** the model the sampling settings below are for: "anima", "krea", "moss", "klein", "klein9" or "sdxl" (each keeps its own) */
+    /** the model the sampling settings below are for: "anima", "krea", "moss", "klein", "klein9", "sdxl" or "zimage" (each keeps its own) */
     @Volatile var kind = "anima"
     /** the settings kind a model on screen uses: its own id, Anima's plain one for the rest */
-    fun kindOf(model: String) = if (model in setOf("krea", "moss", "klein", "klein9", "sdxl")) model else "anima"
+    fun kindOf(model: String) = if (model in setOf("krea", "moss", "klein", "klein9", "sdxl", "zimage")) model else "anima"
 
     private lateinit var p: SharedPreferences
     fun init(c: Context) { p = c.getSharedPreferences("kroma_advanced", Context.MODE_PRIVATE) }
@@ -53,10 +54,15 @@ object Advanced {
     val KREA_TURBO = Defaults("euler", "krea", 3f, 1f, 8)
     val KREA_BASE = Defaults("euler", "simple", 3f, 3.5f, 28)
     val MOSS_TURBO = Defaults("turbo8", "simple", 5f, 1f, 8)
+    /** a MOSS-Image fine-tune whose file already has a speed-up LoRA merged in: the turbo's settings without its LoRA */
+    val MOSS_MERGED = Defaults("euler", "simple", 5f, 1f, 8)
+    /** whether the MOSS-Image fine-tune of this name is marked so ([Custom.MERGED]); set by the activity, as [defaultsOf] */
+    var mergedOf: (String) -> Boolean = { false }
     /** FLUX.2 Klein: the built-in models are distilled (4 steps, one pass); a base (not distilled) fine-tune wants CFG and more steps */
     val KLEIN_TURBO = Defaults("euler", "simple", 3f, 1f, 4)
     val KLEIN_BASE = Defaults("euler", "simple", 3f, 4f, 25)
-    /** Z-Image Turbo as ZImageGen runs it: its own Euler loop, shift 3, 8 steps, no CFG (nothing here is read for it) */
+    /** Z-Image Turbo as released: Euler, shift 3, 8 steps, no CFG (with the mode off it runs on the release's own sigmas, which
+     *  "simple" at shift 3 matches but for the first, kept just under 1) */
     val ZIMAGE_TURBO = Defaults("euler", "simple", 3f, 1f, 8)
     /** SDXL 1.0 as SdxlGen runs it: its own Euler loop, cfg 7, at least 20 steps (only the negative prompt and cfg are read from here) */
     val SDXL_DEFAULT = Defaults("euler", "simple", 3f, 7f, 20)
@@ -64,13 +70,15 @@ object Advanced {
         if (kind == "krea") { val m = custom("krea"); return if (m.isEmpty()) KREA_TURBO else defaultsOf(m) ?: if (m.contains("turbo", true)) KREA_TURBO else KREA_BASE }
         if (kind == "klein" || kind == "klein9") { val m = custom(kind); return if (m.isEmpty()) KLEIN_TURBO else defaultsOf(m) ?: if (m.contains("base", true)) KLEIN_BASE else KLEIN_TURBO }
         if (kind == "sdxl") return SDXL_DEFAULT
+        if (kind == "zimage") { val m = custom("zimage"); return if (m.isEmpty()) ZIMAGE_TURBO else defaultsOf(m) ?: ZIMAGE_TURBO }
         // MOSS-Image: the turbo for the built-in model and a fine-tune alike (its LoRA goes on top of either); Raw sampling when asked
-        if (kind == "moss") { val m = custom("moss"); return if (m.isEmpty()) MOSS_TURBO else defaultsOf(m) ?: MOSS_TURBO }
+        if (kind == "moss") { val m = custom("moss"); val d = if (m.isEmpty()) MOSS_TURBO else defaultsOf(m) ?: MOSS_TURBO
+            return if (d.sampler.startsWith("turbo") && mergedOf(m)) MOSS_MERGED else d }
         val m = custom("anima"); if (m.isEmpty()) return TURBO
         return defaultsOf(m) ?: if (m.contains("turbo", true)) TURBO else BASE
     }
     /** the settings below are kept per Anima that draws: the built-in one under the plain keys (as before), a fine-tune's beside them */
-    private fun key(n: String) = if (kind == "krea" || kind == "moss" || kind == "klein" || kind == "klein9" || kind == "sdxl") custom(kind).let { if (it.isEmpty()) "$kind.$n" else "$kind.$n@$it" }
+    private fun key(n: String) = if (kind == "krea" || kind == "moss" || kind == "klein" || kind == "klein9" || kind == "sdxl" || kind == "zimage") custom(kind).let { if (it.isEmpty()) "$kind.$n" else "$kind.$n@$it" }
                                  else custom("anima").let { if (it.isEmpty()) n else "$n@$it" }
     var sampler: String get() = p.getString(key("sampler"), null)?.takeIf { it in samplers() } ?: defaults().sampler; set(v) { p.edit().putString(key("sampler"), v).apply() }
     var scheduler: String get() = p.getString(key("scheduler"), null)?.takeIf { it in schedulers() } ?: defaults().scheduler; set(v) { p.edit().putString(key("scheduler"), v).apply() }
@@ -108,6 +116,8 @@ object Advanced {
     val DEFAULT = Tuning("er_sde", "simple", 3.0, 1.0, "")
     /** the settings for model [k] ("anima" / "krea" / "moss") */
     fun tuning(k: String): Tuning { val was = kind; kind = k; try { return tuning() } finally { kind = was } }
+    /** the model's own settings for [k], whatever the user set */
+    fun tuningDefault(k: String): Defaults { val was = kind; kind = k; try { return defaults() } finally { kind = was } }
     /** off: the model's own settings (a fine-tune only draws in the mode, so that is the built-in turbo one) */
     fun tuning() = if (!on) defaults().let { Tuning(it.sampler, it.scheduler, it.shift.toDouble(), it.cfg.toDouble(), "") } else Tuning(sampler, scheduler, shift.toDouble(), cfg.toDouble(), negative)
 
@@ -118,8 +128,8 @@ object Advanced {
      */
     class Badge(c: Context) : View(c) {
         private val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0x17, 0x18, 0x1C) }
-        private val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0xFF, 0x6B, 0x3D) }
-        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0xFF, 0x6B, 0x3D); style = Paint.Style.STROKE; strokeWidth = 1.2f; strokeJoin = Paint.Join.ROUND }
+        private val accent = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.palette.dark }
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.palette.dark; style = Paint.Style.STROKE; strokeWidth = 1.2f; strokeJoin = Paint.Join.ROUND }
         private val word = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 13f; textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); letterSpacing = 0.04f; isFakeBoldText = true }
         private fun poly(vararg xy: Float) = Path().apply { moveTo(xy[0], xy[1]); var i = 2; while (i < xy.size) { lineTo(xy[i], xy[i + 1]); i += 2 }; close() }
@@ -136,6 +146,8 @@ object Advanced {
         private val heightDp = 17f
         /** Pixels between the plate's bottom edge and the view's bottom (the outline's margin), for lining it up with text. */
         fun plateBelow() = heightDp * resources.displayMetrics.density * 2f / 26f
+        /** The plate's bottom edge, in pixels from the view's top (the outline runs from 2/26 to 24/26 of the height). */
+        fun plateBottom() = measuredHeight * 24f / 26f
         override fun onMeasure(w: Int, h: Int) {
             val hh = (heightDp * resources.displayMetrics.density).toInt(); setMeasuredDimension((hh * (wide + 1f) / 26f).toInt() + 2, hh)
         }

@@ -14,6 +14,15 @@ object Custom {
          *  feature, not a fine-tune -- chosen and used without the extended mode */
         val i8copy get() = File(dir, I8COPY).exists() }
     const val I8COPY = "i8copy"
+    /** a mark in a MOSS-Image fine-tune's folder: its file came with a speed-up LoRA merged in, so the turbo LoRA stays off it */
+    const val MERGED = "accel_merged"
+    fun merged(models: File, name: String) = name.isNotEmpty() && File(root(models), "$name/$MERGED").exists()
+    fun setMerged(models: File, name: String, on: Boolean) {
+        val f = File(root(models), "$name/$MERGED")
+        runCatching { if (on) f.writeText("") else f.delete() }
+    }
+    /** a file name that says so ("..._turbo_8steps", "dmd2", "lightning"): only a hint, the user is asked */
+    fun looksMerged(name: String) = Regex("turbo|hades|dmd|lightning|distill|(?<![0-9])[48][ _-]?steps?(?![a-z])", RegexOption.IGNORE_CASE).containsMatchIn(name)
 
     fun root(models: File) = File(models, "custom")
     /** what is left free when the size needed is known exactly (a download, an INT8 copy, a LoRA bake): the phone is not filled
@@ -72,10 +81,10 @@ object Custom {
                                              else File(models, "${kind}_bundle/engine/weights_b0.f16").exists()
 
     /** the converted size of a checkpoint file of [bytes] stored as [srcFmt] (ModelSrc's names; unknown: 2 bytes a weight), in the
-     *  chosen format: fp16 2 bytes a weight, Q8 17/16, Q4 9/16. An fp8 file grows to twice its size in fp16, an fp32 one halves */
+     *  chosen format: fp16 2 bytes a weight, Q8 17/16, Q4 9/16. An fp8 or INT8 file grows to twice its size in fp16, an fp32 one halves */
     fun outBytes(bytes: Long, srcFmt: String = "") : Long {
         val inPer = when {
-            srcFmt == "f32" -> 4.0; srcFmt == "fp8" -> 1.0
+            srcFmt == "f32" -> 4.0; srcFmt == "fp8" || srcFmt == "int8" -> 1.0
             srcFmt.startsWith("q8") -> 34.0 / 32; srcFmt == "q6_k" -> 210.0 / 256
             srcFmt.startsWith("q5") -> 176.0 / 256; srcFmt == "q4_0" || srcFmt == "q4_1" -> 18.0 / 32
             srcFmt.startsWith("q4") || srcFmt.startsWith("iq4") -> 144.0 / 256
@@ -145,6 +154,22 @@ object Custom {
         while (File(root(models), n).exists()) n = "${base}_${i++}"
         return n
     }
+    /** the model kconv's first line names ("Krea 28 blocks") */
+    fun kindOfLine(l: String) = when { l.startsWith("Krea") -> "krea"; l.startsWith("MOSS") -> "moss"; l.startsWith("FLUX.2 Klein") -> "klein"
+        l.startsWith("SDXL") -> "sdxl"; l.startsWith("Z-Image") -> "zimage"; else -> "anima" }
+
+    fun streamCmd(libDir: String, src: File, out: File, fmt: String) =
+        ProcessBuilder(File(libDir, "libkconv.so").absolutePath, "--stream", src.absolutePath, out.absolutePath, "4", fmt)
+
+    /** the engine's files [StreamModel] made in [work] (the download folder) put in place as the fine-tune [name] */
+    fun adopt(models: File, work: File, name: String, kind: String) {
+        val dir = File(root(models), name); require(!dir.exists()) { "$name exists" }
+        work.listFiles()?.filter { it.name == "stream.done" || it.name.startsWith("side") || it.name == "punch.tmp" || it.name.endsWith(".part") }?.forEach { it.delete() }
+        dir.mkdirs(); File(dir, UNFINISHED).writeText("")
+        if (!work.renameTo(File(dir, "engine"))) { dir.deleteRecursively(); throw java.io.IOException("could not move the converted model into place") }
+        File(dir, "kind.txt").writeText(kind); File(dir, UNFINISHED).delete()
+    }
+
 
     /**
      * Converts [src] (a path the converter process can open, or "-" for [input], a picked document's fd given as its stdin) into custom/[name].
@@ -178,7 +203,7 @@ object Custom {
             val stopper = Thread { try { while (pr.isAlive) { if (stop()) { end(); break }; Thread.sleep(300) } } catch (_: InterruptedException) {} }.apply { isDaemon = true; start() }
             pr.inputStream.bufferedReader().forEachLine { l ->
                 tail.addLast(l); if (tail.size > 4) tail.removeFirst()
-                Regex("(\\d+) blocks").find(l)?.let { nb = it.groupValues[1].toInt(); if (l.startsWith("Krea")) kind = "krea" else if (l.startsWith("MOSS")) kind = "moss" else if (l.startsWith("FLUX.2 Klein")) kind = "klein" else if (l.startsWith("SDXL")) kind = "sdxl" else if (l.startsWith("Z-Image")) kind = "zimage"; progress(0, nb) }
+                Regex("(\\d+) blocks").find(l)?.let { nb = it.groupValues[1].toInt(); kind = kindOfLine(l); progress(0, nb) }
                 if (l.startsWith("block ") && l.contains("done")) progress(++done, nb)
             }
             val code = pr.waitFor(); stopper.join(1000)

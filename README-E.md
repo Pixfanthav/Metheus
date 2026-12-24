@@ -28,17 +28,6 @@ Metheus-E is a technical demonstration. It offers fewer models than Metheus, it 
 
 Other model numbers of these phones have not been checked. Phones that are not in this table are not supported by this edition; many of them are supported by [Metheus](README.md#supported-phones) itself. If you try one of the phones above, please share the log (see below), whether or not an image was generated.
 
-## Speed
-
-Time for one 1024×1024 image, 4 steps, fp16, measured in the app after the first picture:
-
-|Phone|Anima|Klein 4B|
-|---|---|---|
-|Galaxy Z Flip8|50 s (8.5 to 9.3 s per step)|1 min 44 s|
-|Galaxy Z Flip7|56 s (11.4 to 11.9 s per step)|about 1 min 50 s (20 s per step)|
-
-More phones will be added as they are measured.
-
 ## How it works
 
 * The image model runs on the NPU through the phone's own NPU runtime, which the app opens at run time.

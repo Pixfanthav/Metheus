@@ -47,6 +47,10 @@ class SdxlGen(private val root: File, private val log: (String) -> Unit, custom:
      *  C = 77 k rounded up to 32 (96 for one), the rest zero (masked by the engine). When the two texts have a different number of chunks the
      *  shorter one's repeat (the same keys again leave the attention as it was, as ComfyUI's repeat to a common length). Pooled: the first chunk's. */
     fun encode(prompt: String, negative: String, h: Int, w: Int = W, stop: () -> Boolean = { false }): Pair<FloatArray, FloatArray> {
+        val a = EncKeep.of("text", log, "sdxl", te, File(b, "tok"), prompt, negative, h, w) { encodeNow(prompt, negative, h, w, stop).let { (c, y) -> c + y } }
+        val n = a.size - 2 * 2816; return a.copyOf(n) to a.copyOfRange(n, a.size)
+    }
+    private fun encodeNow(prompt: String, negative: String, h: Int, w: Int, stop: () -> Boolean): Pair<FloatArray, FloatArray> {
         val tok = ClipTok(File(b, "tok")); val y = FloatArray(2 * 2816); val se = sizeEmbed(h, w)
         val texts = listOf(prompt, negative); val cl = texts.map { tok.chunks77(it, ClipTok.END) }; val cg = texts.map { tok.chunks77(it, 0) }
         val k = cl.maxOf { it.size }; val C = (77 * k + 31) / 32 * 32; val ctx = FloatArray(2 * C * 2048)

@@ -180,13 +180,15 @@ object LoraBrowse {
 
     /** Fetches the file with HTTP Range resume and automatic retries; Civitai redirects are re-resolved on retry so expired
      *  signed URLs recover cleanly. When [resume] is true, an existing `.part` file beside [dst] is continued across runs;
-     *  otherwise it is cleared on start and failure (still resumed across retries within this call). */
-    fun download(hit: Hit, dst: File, stop: () -> Boolean, limitMb: Int = MAX_MB, resume: Boolean = false, progress: (Long, Long) -> Unit) {
+     *  otherwise it is cleared on start and failure (still resumed across retries within this call). [gate] is told every piece
+     *  written, [fresh] when a part that was there is not gone on with ([StreamModel]). */
+    fun download(hit: Hit, dst: File, stop: () -> Boolean, limitMb: Int = MAX_MB, resume: Boolean = false,
+                 gate: StreamModel.Gate? = null, fresh: () -> Unit = {}, progress: (Long, Long) -> Unit) {
         val part = File(dst.parentFile, dst.name + ".part")
         // which file the .part was started from (source, total size, ETag): a same-named file from another source or a changed one starts over
         val meta = File(dst.parentFile, dst.name + ".part.src"); val key = (hit.repo?.let { "$it|" } ?: "") + hit.url
         fun was() = if (meta.isFile) runCatching { meta.readLines() }.getOrDefault(emptyList()) else emptyList()
-        if (!resume || (part.isFile && was().firstOrNull() != key)) { part.delete(); meta.delete() }
+        if (!resume || (part.isFile && was().firstOrNull() != key)) { if (part.isFile) fresh(); part.delete(); meta.delete() }
         val limitBytes = limitMb * 1048576L
         var tries = 0
         try {
@@ -211,7 +213,7 @@ object LoraBrowse {
                             val cr = c.getHeaderField("Content-Range") ?: ""
                             val total416 = cr.substringAfter('/', "").toLongOrNull() ?: -1L
                             if (total416 > 0 && have == total416) break
-                            part.delete(); continue
+                            fresh(); part.delete(); continue
                         }
                         if (rc == 404 || rc == 410) { part.delete(); meta.delete(); throw java.io.IOException(GONE) }
                         if (rc != 200 && rc != 206) throw java.io.IOException("the file host answered $rc")
@@ -220,33 +222,34 @@ object LoraBrowse {
                         if (append) {
                             val cr = c.getHeaderField("Content-Range") ?: ""
                             val start = cr.substringAfter("bytes ", "").substringBefore('-', "").toLongOrNull()
-                            if (start != null && start != have) { part.delete(); continue }
+                            if (start != null && start != have) { fresh(); part.delete(); continue }
                             total = cr.substringAfter('/', "").toLongOrNull() ?: if (c.contentLengthLong > 0) have + c.contentLengthLong else -1L
                             val total0 = was.getOrNull(1)?.toLongOrNull() ?: -1L
-                            if (total0 > 0 && total > 0 && total != total0) { part.delete(); meta.delete(); continue }
+                            if (total0 > 0 && total > 0 && total != total0) { fresh(); part.delete(); meta.delete(); continue }
                             Logs.add("download resume ${dst.name} at ${have shr 20}MB / ${if (total > 0) total shr 20 else 0}MB")
                         } else {
+                            if (have > 0) fresh()
                             have = 0L; total = c.contentLengthLong
                         }
                         if (total > limitBytes) { part.delete(); meta.delete(); throw java.io.IOException("the file is larger than ${limitMb}MB") }
                         runCatching { meta.writeText(key + "\n" + total + "\n" + (c.getHeaderField("ETag") ?: etag0)) }
                         var got = have; var shown = have
-                        if (have > 0) progress(got, total)
+                        if (have > 0) { progress(got, total); gate?.at(got) }
                         c.inputStream.use { i -> java.io.FileOutputStream(part, append).use { o ->
                             val buf = ByteArray(1 shl 16)
                             while (true) {
                                 if (stop()) throw java.io.IOException("stopped")
                                 val n = i.read(buf); if (n < 0) break
-                                o.write(buf, 0, n); got += n
+                                o.write(buf, 0, n); got += n; gate?.at(got)
                                 if (got > limitBytes) { part.delete(); throw java.io.IOException("the file is larger than ${limitMb}MB") }
-                                if (got - shown >= (1 shl 20)) { shown = got; progress(got, total) }
+                                if (got - shown >= (1 shl 20)) { shown = got; tries = 0; progress(got, total) }
                             }
                         } }
                         if (total > 0 && got != total) throw java.io.IOException("the download was cut short (${got shr 20}/${total shr 20}MB)")
                         break
                     } finally { c.disconnect() }
                 } catch (e: java.io.IOException) {
-                    if (stop() || e.message == "stopped" || e.message == LOGIN || e.message == GONE || e.message?.startsWith("the file is larger") == true) throw e
+                    if (e is StreamModel.Halt || stop() || e.message == "stopped" || e.message == LOGIN || e.message == GONE || e.message?.startsWith("the file is larger") == true) throw e
                     if (++tries >= 8) throw e
                     Logs.add("download retry $tries ${dst.name}: ${e.message?.take(120)}")
                     var w = 0; while (w < 2000 * tries && !stop()) { Thread.sleep(200); w += 200 }
@@ -259,6 +262,23 @@ object LoraBrowse {
             if (!resume) { part.delete(); meta.delete() }
             throw e
         }
+    }
+
+    /** [len] bytes at [off] of the file on their own (a quantized model's layer descriptions sit at its end) */
+    fun range(hit: Hit, off: Long, len: Int): ByteArray {
+        var last: Throwable? = null
+        for (t in 0 until 5) try {
+            val (code, loc0) = if (hit.repo != null) 302 to hfUrl(hit.url) else ask(hit.url)
+            if (code !in 300..399 || loc0 == null) throw java.io.IOException("the site answered $code")
+            val c = URL(if (hit.repo != null) hfUrl(loc0) else loc0).openConnection() as HttpURLConnection
+            c.connectTimeout = 15000; c.readTimeout = 30000; c.setRequestProperty("Range", "bytes=$off-${off + len - 1}")
+            try {
+                if (c.responseCode != 206) throw java.io.IOException("the file host answered ${c.responseCode} for a part")
+                val b = c.inputStream.use { it.readBytes() }; if (b.size == len) return b
+                throw java.io.IOException("a part came short")
+            } finally { c.disconnect() }
+        } catch (e: java.io.IOException) { last = e; Thread.sleep(1000L * (t + 1)) }
+        throw last ?: java.io.IOException("range")
     }
 
     const val LOGIN = "login required"
@@ -322,4 +342,7 @@ object LoraBrowse {
         hit.file = path.substringAfterLast('/'); hit.sizeMb = mb; hit.fmt = fmt
         hit.url = hfUrl("https://huggingface.co/${hit.repo}/resolve/main/" + path.split('/').joinToString("/") { enc(it) })
     }
+
+    /** the adapter_config.json beside a repository's file, null where there is none ([LoraImport.beside]) */
+    fun peftConfig(h: Hit): JSONObject? = if (h.repo == null) null else runCatching { JSONObject(get(h.url.substringBeforeLast('/') + "/adapter_config.json")) }.getOrNull()
 }

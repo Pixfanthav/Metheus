@@ -16,6 +16,7 @@ enum class ModelKind(val id: String, val family: String, val full: String) {
     KLEIN9("klein9", "FLUX.2 Klein 9B", "FLUX.2 Klein 9B"),
     ZIMAGE("zimage", "Z-Image", "Z-Image Turbo"),
     SDXL("sdxl", "SDXL", "SDXL 1.0"),
+    MAGE("mage", "Mage-Flow", "Mage-Flow Edit-Turbo"),
     YUE("yue", "YuE2", "YuE2");
 
     companion object {

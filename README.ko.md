@@ -48,7 +48,7 @@ Metheus(예전 이름 Kroma)는 Snapdragon 폰의 NPU로 이미지 생성 모델
 
 RAM 12GB 이상인 Snapdragon 폰을 권장하며, RAM 8GB 기기에선 테스트되지 않았습니다. 이미지 모델은 앱의 자체 NPU 엔진인 [Kengine](https://github.com/Pixfanthav/Kengine)으로 돌며, 칩 제조사의 AI 런타임이나 SDK를 쓰지 않습니다.
 
-Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원합니다. 8s Gen 4·8s Gen 3 폰은 INT8 전용 경로로 Anima, MOSS-Image, FLUX.2 Klein, Krea 2를 지원하고, Z-Image는 1408×1408까지 시험 지원합니다. 7+ Gen 3·7 Gen 4 폰은 Anima만 시험 지원하며, 7 Gen 4는 INT8 전용 경로로 돕니다. 이 칩들에서는 SDXL·업스케일·YuE2를 제공하지 않으며, 7+ Gen 3·7 Gen 4에서는 Z-Image도 제공하지 않습니다. 시험 지원 칩은 아직 실기기에서 확인하지 못했습니다. 써 보신 분은 이미지 생성 여부에 관계없이 설정 → 로그 보내기로 로그를 공유해 주세요.
+Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원합니다. 8s Gen 4·8s Gen 3 폰은 INT8 전용 경로로 Anima, MOSS-Image, FLUX.2 Klein, Krea 2를 지원하고, Z-Image는 1408×1408까지 시험 지원합니다. 7 Gen 4 폰은 같은 INT8 전용 경로로 같은 모델을 시험 지원합니다. 7+ Gen 3 폰은 Anima만 시험 지원합니다. 이 칩들에서는 SDXL·업스케일·YuE2를 제공하지 않으며, 7+ Gen 3에서는 Z-Image도 제공하지 않습니다. 시험 지원 칩은 아직 실기기에서 확인하지 못했습니다. 써 보신 분은 이미지 생성 여부에 관계없이 설정 → 로그 보내기로 로그를 공유해 주세요.
 
 별도 판인 Metheus-D는 MediaTek Dimensity 9300 시리즈, 9400 시리즈, 9500 시리즈 기기의 NPU에서 Anima Turbo와 FLUX.2 Klein 4B Turbo를 돌립니다(Galaxy 태블릿의 9300+, 9400+, 9500에서 확인). 기술 실증판이며 자세한 내용은 [Metheus-D](README-D.md)를 보세요.
 

@@ -128,6 +128,9 @@ internal fun MainActivity.storageCard(): View {
             }
             val all = baked + extra(k.id)
             if (all.isNotEmpty()) secs.add(Sec(k.id, tr(R.string.prepared_copies), all)) }
+            // MOSS-Image's character reference: the adapter's files and the picture read last, fetched and made again when needed
+            SnapRef.dir(models.root).takeIf { it.isDirectory && size(it) > 0 }?.let { d -> val b = size(d); val n = tr(R.string.moss_ref_storage)
+                secs.add(Sec("moss", n, listOf(Triple(SnapRef.NAME, b, { ask(n, b) { d.deleteRecursively(); Logs.add("snapref deleted"); fill() } })))) }
             // the pictures kept in the app: those already in the gallery or a file, and those not saved anywhere yet
             val done = Pictures.saved(this); val (savedPics, newPics) = Pictures.all(this).partition { it.name in done }
             val pics = listOf(savedPics to R.string.pictures_saved_elsewhere, newPics to R.string.pictures_not_saved).filter { it.first.isNotEmpty() }.map { (fs, label) ->
@@ -142,7 +145,7 @@ internal fun MainActivity.storageCard(): View {
             // only what the app itself left: the .part of a file the model list names, its own download folder, conversions it marked
             val parts = models.offered().flatMap { p -> models.filesOf(p.id, chip!!) }.map { File(models.root, it.path + ".part") }.filter { it.isFile }.distinct()
             val left = listOfNotNull(File(Custom.root(models.root), ".download").takeIf { it.isDirectory }) + parts + Custom.unfinished(models.root)
-            val lb = left.sumOf { size(it) }
+            val lb = left.sumOf { StreamModel.taken(it) }        // a model converted while it came down leaves a file with holes
             if (lb > 0) secs.add(Sec("left", tr(R.string.unfinished_downloads_and_conversions),
                 listOf(Triple(tr(R.string.d_items).format(left.size), lb, { ask(tr(R.string.unfinished_files), lb) { left.forEach { it.deleteRecursively() }; Logs.add("unfinished deleted"); fill() } }))))
             val free = android.os.StatFs(models.root.absolutePath).availableBytes
@@ -218,6 +221,8 @@ internal fun MainActivity.settings() {
         .apply { visibility = if (Pictures.kept(this@settings)) View.VISIBLE else View.GONE }
     // on by default: a Korean, Japanese, Chinese or Russian prompt goes to the model in English (PLaMo). Off, it goes as written
     // (MOSS, Klein and Z-Image read it through their Qwen encoders); the translate button above the prompt still works
+    // each new picture x2 after its run; both are kept. Only with the upscaler on the phone
+    val autoUp = toggle(tr(R.string.opt_auto_upscale), prefs.getBoolean("auto_upscale", false)) { prefs.edit().putBoolean("auto_upscale", it).apply(); Logs.add("auto upscale $it"); it }
     val autoTr = toggle(tr(R.string.opt_auto_translate), prefs.getBoolean("auto_translate", true)) { prefs.edit().putBoolean("auto_translate", it).apply(); Logs.add("auto translation $it"); it }
     // no battery limit: some phones (Xiaomi's HyperOS among them) stop a background app even with its foreground service, and their
     // per-app "no restrictions" setting is hard to find; this asks the system for it directly. Off: the system's list, to put it back
@@ -265,11 +270,8 @@ internal fun MainActivity.settings() {
         if (running || langs[i] == Lang.code) return@chips
         Lang.set(this, langs[i]); Logs.add("language ${langs[i].ifEmpty { "system" }}"); dlg?.dismiss(); route()
     }
-    // dark or light: the platform theme changes with it, so the activity is made again (not while something is running)
-    val light = toggle(tr(R.string.opt_light), Look.light) { want ->
-        if (running) Look.light
-        else { Look.set(this, want); Logs.add("light look $want"); dlg?.dismiss(); recreate(); want }
-    }
+    // the icon, the accent colour and light mode in a window of their own (themeDialog)
+    val themeB = button(tr(R.string.theme)) { if (!running) { dlg?.dismiss(); themeDialog() } }
     // the stack spaces its children itself, so the edition without the setting leaves it out of the list rather than out of the view
     // the advanced mode: switching it rebuilds the main screen, so the badge appears or goes at once
     val adv = toggle(tr(R.string.opt_extended), Advanced.on) { want ->
@@ -288,8 +290,8 @@ internal fun MainActivity.settings() {
     // in groups: the look and the mode (extended mode was at the foot, under everything it changes) and the models; how a picture is
     // made; then where pictures go, the kept pictures' count last (it belongs to the switch above it); then the notices and the log
     // the switches together, then the two screens they lead to side by side (a lone Models button among the switches looked lost)
-    val box = column(*listOfNotNull(note(tr(R.string.language)), langRow, light.view, adv.view,
-        autoTr.view, adult.view.takeIf { BuildConfig.ADULT_OPTION }, batt.view,
+    val box = column(*listOfNotNull(note(tr(R.string.language)), langRow, themeB, adv.view,
+        autoTr.view, autoUp.view.takeIf { chip?.let { c -> models.has("upscale", c) } == true }, adult.view.takeIf { BuildConfig.ADULT_OPTION }, batt.view,
         auto.view, picKeep.view, maxRow,
         LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL
             listOf(button(tr(R.string.models)) { if (!running) { dlg?.dismiss(); setup() } }, button(tr(R.string.license_and_notices)) { notices() }).forEachIndexed { i, b ->
@@ -411,14 +413,18 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
     val heatBtn = toggle(tr(R.string.opt_temps), Advanced.showHeat) { Advanced.showHeat = it; if (!running) route(); it }.view
     val stopBtn = toggle(tr(R.string.opt_stop_block), Advanced.stopBlock) { Advanced.stopBlock = it; it }.view
     val graphBtn = toggle(tr(R.string.opt_node_graph), Advanced.nodeGraph) { want -> if (running) Advanced.nodeGraph else { Advanced.nodeGraph = want; route(); want } }.view.apply { if (!NODE_GRAPH) visibility = View.GONE }
-    // YuE2 makes songs and Z-Image Turbo pictures with their own fixed sampling: nothing here applies to them
-    if (loraModel == "yue" || loraModel == "zimage")
+    // YuE2 makes songs with its own fixed sampling: nothing here applies to it
+    if (loraModel == "yue")
         return column(note(tr(R.string.this_model_samples_in_its_own)),
             graphBtn, heatBtn, stopBtn)
     val ownLoop = loraModel == "klein" || loraModel == "klein9" || loraModel == "sdxl"
     return column(*listOfNotNull(note(tr(R.string.adv_help)),
         when (loraModel) {
-            "moss" -> note(tr(R.string.these_apply_to_moss_image_turbo))
+            "moss" -> Custom.isFineTune(models.root, "moss").let { ft -> val m = Advanced.custom("moss")
+                if (!ft) note(tr(R.string.these_apply_to_moss_image_turbo))
+                else stack(0, 10, arrayOf(note(tr(R.string.these_apply_to_moss_image_turbo)),
+                    toggle(tr(R.string.accel_merged), Custom.merged(models.root, m)) { want -> if (running) !want else {
+                        Custom.setMerged(models.root, m, want); Logs.add("speed-up merged in: $want"); window.decorView.post { rebuild() }; want } }.view)) }
             "krea" -> note(tr(R.string.these_apply_to_krea_2_the))
             "klein", "klein9", "zimage", "sdxl" -> null          // no per-model line: the Anima wording would be wrong for them
             else -> note(tr(R.string.these_apply_to_anima_a_turbo))
@@ -428,7 +434,7 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
         // the turbo line is Anima's own: under another model it read as if that model were made for 1 too
         note(tr(R.string.adv_cfg_help) + if (loraModel == "anima") " " + tr(R.string.adv_cfg_anima) else ""), graphBtn, heatBtn, stopBtn,
         button(tr(R.string.adv_reset)) {
-            Advanced.resetSampling()
+            Advanced.resetSampling(); prefs.edit().remove(stepsKey(loraModel)).apply()      // the step count kept for it too: its usual one when it is next chosen
             rebuild()
         }).toTypedArray())
 }
@@ -520,7 +526,7 @@ internal fun MainActivity.applyPictureMeta(text: String) {
     val name = o.optString("model")
     val m = o.optString("model_id").ifEmpty { when {
         name.startsWith("Anima") -> "anima"; name.startsWith("Krea") -> "krea"; name.contains("Klein 9B") -> "klein9"; name.contains("Klein") -> "klein"
-        name.startsWith("SDXL") -> "sdxl"; name.startsWith("MOSS") -> "moss"; else -> "" } }
+        name.startsWith("SDXL") -> "sdxl"; name.startsWith("MOSS") -> "moss"; name.startsWith("Z-Image") -> "zimage"; else -> "" } }
     val e = prefs.edit(); val got = ArrayList<String>()
     if (m.isNotEmpty()) { e.putString("model", m); got.add(m) }
     // a fixed prompt in the picture: back into that model's box, and out of the prompt (it would go in twice otherwise)
@@ -528,14 +534,14 @@ internal fun MainActivity.applyPictureMeta(text: String) {
     if (fx.isNotEmpty() && m.isNotEmpty()) { e.putString("fixed_prompt_$m", fx); got.add("fixed prompt") }
     (o.optString("prompt_original").ifEmpty { o.optString("prompt") }).let { p -> if (fx.isNotEmpty() && p.startsWith(fx)) p.removePrefix(fx).removePrefix(",").trim() else p }
         .takeIf { it.isNotEmpty() }?.let { e.putString("prompt", it); got.add("prompt") }
-    if (o.has("steps")) { e.putInt("steps", o.optInt("steps")); got.add("steps") }
+    if (o.has("steps") && !o.has("references")) { e.putInt("steps", o.optInt("steps")); got.add("steps") }
     if (o.has("width") && o.has("height")) { e.putInt("size_w", o.optInt("width")).putInt("size_h", o.optInt("height")).remove("lock_r"); got.add("${o.optInt("width")}x${o.optInt("height")}") }
     e.apply()
     if (m.isNotEmpty()) o.optJSONArray("loras")?.let { a -> setLoraList(m, (0 until a.length()).map { i -> a.getJSONObject(i).let { j -> j.getString("name") to j.optInt("pct", 100) } }); got.add("LoRA") }
         ?: o.optString("lora").takeIf { it.isNotEmpty() && m.isNotEmpty() }?.let { setLoraList(m, listOf(it to (o.optDouble("lora_strength", 100.0)).toInt())); got.add("LoRA") }
     // the sampling where the extended settings are on (they are what it is read from there)
     if (Advanced.on && m in setOf("klein", "klein9") && o.optString("finetune").let { f -> f.isNotEmpty() && Custom.list(models.root, m).any { it.name == f } }) Advanced.setCustom(m, o.optString("finetune"))
-    if (Advanced.on && m in setOf("anima", "krea", "moss", "klein", "klein9", "sdxl")) { val was = Advanced.kind; Advanced.kind = m
+    if (Advanced.on && m in setOf("anima", "krea", "moss", "klein", "klein9", "sdxl", "zimage")) { val was = Advanced.kind; Advanced.kind = m
         try { o.optString("sampler").takeIf { it.isNotEmpty() }?.let { Advanced.sampler = it }; o.optString("scheduler").takeIf { it.isNotEmpty() }?.let { Advanced.scheduler = it }
               if (o.has("cfg")) Advanced.cfg = o.optDouble("cfg").toFloat(); if (o.has("shift")) Advanced.shift = o.optDouble("shift").toFloat()
               if (o.has("negative")) Advanced.negative = o.optString("negative") } finally { Advanced.kind = was } }

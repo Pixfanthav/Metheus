@@ -49,6 +49,14 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
             0.0128f, 0.0101f, 0.0142f, 0.0137f, -0.0072f, -0.0007f, 0.0095f, 0.0092f, -0.0059f, 0.0000f, -0.0077f, -0.0049f,
             -0.0465f, -0.0204f, -0.0312f, 0.0095f, 0.0012f, -0.0066f, 0.0290f, -0.0034f, 0.0025f, 0.0220f, 0.0169f, -0.0048f,
             -0.0332f, -0.0457f, -0.0468f, -0.0085f, 0.0389f, 0.0609f, -0.0076f, 0.0003f, -0.0043f, -0.0111f, -0.0460f, -0.0614f)
+        /** the folder with FLUX.2's VAE encoder for a start picture: MOSS-Image's own, or an installed Klein's (its weights differ by 0.2%, the latent by 0.7%; the same
+         *  batch norm); null when there is none */
+        fun encoderDir(root: File): File? = listOf("moss_bundle", "klein_bundle", "klein9_bundle").map { File(root, "$it/vae") }
+            .firstOrNull { File(it, "vae_bn.json").isFile && (File(it, "fvenc.w").isFile && File(it, "fvenc.prm").isFile || File(it, "fvae_enc.onnx").isFile) }
+        /** an inpaint mask on the 8-pixel grid [lh x lw] (Img2Img) on this model's 16-pixel one: a cell is redrawn as much as its most painted quarter */
+        fun mask16(m: FloatArray, lh: Int, lw: Int): FloatArray { val gw = lw / 2
+            return FloatArray(lh / 2 * gw) { i -> val y = i / gw * 2; val x = i % gw * 2
+                maxOf(maxOf(m[y * lw + x], m[y * lw + x + 1]), maxOf(m[(y + 1) * lw + x], m[(y + 1) * lw + x + 1])) } }
         /** the live preview from a denoised estimate [128 x gh x gw]: per 32-channel latent cell, stretched to the picture's size */
         fun preview(x0: FloatArray, gh: Int, gw: Int): android.graphics.Bitmap {
             val n = gh * gw; val H = 2 * gh; val W = 2 * gw; val px = IntArray(H * W)
@@ -163,13 +171,13 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
     }
 
     /** the time embedding and both modulations for [t]: the blocks' [6 x D] (shift_a, scale_a, gate_a, shift_f, scale_f, gate_f) and
-     *  the head's [2 x D] (shift, scale). */
-    fun modulations(t: Float): Pair<FloatArray, FloatArray> {
+     *  the head's [2 x D] (shift, scale). [add] [D]: added to the time embedding first (SnapRef's role, for a reference). */
+    fun modulations(t: Float, add: FloatArray? = null): Pair<FloatArray, FloatArray> {
         val half = 128; val e = FloatArray(256)
         for (i in 0 until half) { val ph = t.toDouble() * Math.pow(10000.0, -i.toDouble() / half); e[i] = Math.cos(ph).toFloat(); e[half + i] = Math.sin(ph).toFloat() }
         fun linO(name: String, x: FloatArray): FloatArray = lin(name, x, 1)
         val h1 = linO("time_embedding.0", e); for (i in h1.indices) h1[i] = h1[i] * sigmoid(h1[i])
-        val time = linO("time_embedding.2", h1)
+        val time = linO("time_embedding.2", h1); if (add != null) for (i in time.indices) time[i] += add[i]
         return linO("shared_block_modulation", time) to linO("video_head_modulation", time)
     }
 
@@ -183,11 +191,33 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
     }
     /** a LoRA set (LoraSet's file) the engine runs as it goes: the turbo's pair, and the user's own after it */
     var loraSet: File? = null
+    /** SnapRef: the reference the picture's rows also attend to, and how much; closed with this */
+    var ref: Engine.MossRef? = null; var refStrength = 1f
+    /**
+     * SnapRef's one pass over a reference picture: its latent [lat] [128 x rh x rw] alone through the blocks (no text, time 0 plus [role]) with the reading
+     * LoRA in [set]; the engine keeps every layer's keys and values of the tokens in [keep] in the file [kv]. A session of its own, closed before the picture's opens.
+     */
+    fun readRef(lat: FloatArray, rh: Int, rw: Int, keep: IntArray, role: FloatArray, set: File, draw: File, kv: File, onBlock: (Int) -> Unit = {}): Engine.MossRef? {
+        val n = rh * rw; val l = rows(n); val mine = ArrayList<java.nio.ByteBuffer>()
+        fun b(floats: Long) = Engine.direct(floats * 4).also { mine.add(it) }.asFloatBuffer()
+        try {
+            val seq = b(l.toLong() * D); val cosB = b(l.toLong() * 64); val sinB = b(l.toLong() * 64); val tv = b(6L * D)
+            val tok = FloatArray(n * C); for (c in 0 until C) for (i in 0 until n) tok[i * C + c] = lat[c * n + i]
+            seq.put(lin("video_embedder", tok, n)); while (seq.hasRemaining()) seq.put(0f); seq.rewind()
+            // r = 1 marks a reference; f = 0 here, the text length is turned in by the engine when it draws
+            val ph = phases(Array(n) { i -> floatArrayOf(1f, 0f, i / rw - (rh - 1) / 2f, i % rw - (rw - 1) / 2f) })
+            for (v in ph) { cosB.put(Math.cos(v.toDouble()).toFloat()); sinB.put(Math.sin(v.toDouble()).toFloat()) }
+            while (cosB.hasRemaining()) { cosB.put(1f); sinB.put(0f) }; cosB.rewind(); sinB.rewind()
+            val m = modulations(0f, role).first; for (k in intArrayOf(1, 0, 2, 4, 3, 5)) tv.put(m, k * D, D); tv.rewind()
+            return (Engine.openK2(dir, l, log = log, set = set) ?: error(Engine.loraError ?: "the engine could not open $dir")).use { e ->
+                Engine.withProgress({ e.progress() }, 42, onBlock) { e.readRef(seq, tv, cosB, sinB, rh, rw, keep, draw, kv) } }
+        } finally { mine.forEach { Engine.freeDirect(it) } }
+    }
     private val bufs = ArrayList<java.nio.ByteBuffer>()
     private fun buf(bytes: Long) = Engine.direct(bytes).also { bufs.add(it) }
     /** the velocity for latent x [128 x gh x gw] at time [t] with the refined text [txt] (t rows); [mods] from [modulations] */
     fun velocity(x: FloatArray, gh: Int, gw: Int, txt: FloatArray, t: Int, mods: Pair<FloatArray, FloatArray>, onBlock: (Int) -> Unit = {},
-                 rowsFor: Int = rows(gh * gw + t)): FloatArray {
+                 rowsFor: Int = rows(gh * gw + t), withRef: Boolean = true): FloatArray {
         // [rowsFor]: the engine's length -- for CFG the longer text's, so both passes share one engine; the rows past this text are masked
         val n = gh * gw; val l = rowsFor
         open(l)
@@ -206,7 +236,8 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
         val cosB = cosBB!!.asFloatBuffer(); val sinB = sinBB!!.asFloatBuffer()
         val m = mods.first; val tv = tvB!!.asFloatBuffer()
         for (k in intArrayOf(1, 0, 2, 4, 3, 5)) tv.put(m, k * D, D); tv.rewind()          // the engine's order: scale, shift, gate (pre, post)
-        Engine.withProgress({ eng!!.progress() }, 42, onBlock) { eng!!.step(seq, tv, cosB, sinB, n + t, l, 0, 0) }
+        Engine.withProgress({ eng!!.progress() }, 42, onBlock) {
+            val r = ref; if (r != null && withRef) eng!!.stepRef(seq, tv, cosB, sinB, n + t, l, r, n, t, refStrength) else eng!!.step(seq, tv, cosB, sinB, n + t, l, 0, 0) }
         val out = FloatArray(n * D); seq.rewind(); seq.get(out)
         val hd = mods.second; val nw = vec("final_norm_video.weight")
         val y = rms(out, n, D, nw); for (i in 0 until n) for (c in 0 until D) y[i * D + c] = y[i * D + c] * (1f + hd[D + c]) + hd[c]
@@ -221,39 +252,47 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
      * MOSS-Image as released (SFT or a fine-tune), flow matching x = (1 - s) x0 + s z with the model's output
      * v = z - x0 at time s * 1000, through the shared samplers ([FlowSampler], the denoised estimate x - s v) on [sig] (Sched.sigmas).
      * CFG above 1 runs the negative text too (its own hidden state [negHidden], [negT] rows): v = vu + cfg (v - vu).
+     * img2img: the start picture's latent [init], noised to step [from]'s time, runs from there. Inpaint ([mask] [gh x gw], 1 = redraw): as
+     * Krea 2's (KreaGen.generate), a cell is redrawn once its mask reaches the step's sigma, else the picture is put back at that sigma.
      */
     fun generateFlow(hidden: FloatArray, t: Int, negHidden: FloatArray?, negT: Int, gh: Int, gw: Int, seed: Long, sig: DoubleArray, sampler: String,
-                     cfg: Float, stop: () -> Boolean = { false }, onPreview: (FloatArray) -> Unit = {}, onStep: (Int, Int) -> Unit = { _, _ -> }): FloatArray {
+                     cfg: Float, stop: () -> Boolean = { false }, onPreview: (FloatArray) -> Unit = {}, init: FloatArray? = null, from: Int = 0, mask: FloatArray? = null,
+                     onStep: (Int, Int) -> Unit = { _, _ -> }): FloatArray {
         val n = gh * gw; val useCfg = cfg > 1.0001f && negHidden != null
         var t0 = System.currentTimeMillis()
         val txt = refine(hidden, t, gh, gw); val ntxt = if (useCfg) refine(negHidden!!, negT, gh, gw) else null
         log("  text refiner · ${(System.currentTimeMillis() - t0) / 1000.0}s")
         val l = rows(n + maxOf(t, if (useCfg) negT else 0))
         val rng = java.util.Random(seed)
-        val x = FloatArray(C * n) { (rng.nextGaussian() * sig[0]).toFloat() }
+        val n0 = if (init == null) null else FloatArray(C * n) { rng.nextGaussian().toFloat() }
+        val i0 = if (init == null) 0 else from
+        val x = if (n0 == null) FloatArray(C * n) { (rng.nextGaussian() * sig[0]).toFloat() }
+                else { val s = sig[i0].toFloat(); FloatArray(C * n) { s * n0[it] + (1 - s) * init!![it] } }
+        fun keepOut(s: Float) { if (n0 != null && mask != null) for (j in x.indices) { val m = mask[j % n]; if (m <= 0f || m < s) x[j] = s * n0[j] + (1 - s) * init!![j] } }
         // 5.0: MOSS-Image's shift, used by dpmpp_2m_sde only, and only for a schedule that starts at 1 (Sched's never does)
-        val fs = FlowSampler(sampler, sig, 0, { FloatArray(C * n) { rng.nextGaussian().toFloat() } }, 5.0)
+        val fs = FlowSampler(sampler, sig, i0, { FloatArray(C * n) { rng.nextGaussian().toFloat() } }, 5.0)
         val prof = Engine.OpProf()
         var x0 = x
-        for (i in 0 until sig.size - 1) {
+        for (i in i0 until sig.size - 1) {
             if (stop()) break
             t0 = System.currentTimeMillis()
+            keepOut(sig[i].toFloat())
             val s = sig[i].toFloat(); val mods = modulations(s * 1000f)
             val v = velocity(x, gh, gw, txt, t, mods, { b -> onStep(i, if (useCfg) b / 2 else b) }, l); prof.add()
-            if (useCfg) { val vu = velocity(x, gh, gw, ntxt!!, negT, mods, { b -> onStep(i, 21 + b / 2) }, l); prof.add()
+            if (useCfg) { val vu = velocity(x, gh, gw, ntxt!!, negT, mods, { b -> onStep(i, 21 + b / 2) }, l, withRef = false); prof.add()      // the negative side does not see the reference
                 for (k in v.indices) v[k] = vu[k] + cfg * (v[k] - vu[k]) }
             val den = FloatArray(C * n) { x[it] - s * v[it] }
-            fs.step(x, den, i); x0 = if (i + 1 < sig.size - 1) den else x
+            fs.step(x, den, i); if (i + 1 == sig.size - 1) keepOut(0f); x0 = if (i + 1 < sig.size - 1) den else x
             if (i + 1 < sig.size - 1) onPreview(den)
             log("  step ${i + 1}: ${(System.currentTimeMillis() - t0) / 1000.0}s" + Logs.stats(x))
             // whether the engine ran on the INT8-only path (8s chips, or forced), as Anima's log says it
-            if (i == 0) Engine.nofp16Info()?.let { log("  $it (dit)") }
+            if (i == i0) Engine.nofp16Info()?.let { log("  $it (dit)") }
         }
         prof.line()?.let(log)
         return x0
     }
 
-    override fun close() { eng?.close(); eng = null; bufs.forEach { Engine.freeDirect(it) }; bufs.clear(); aux.close() }
+    override fun close() { eng?.close(); eng = null; ref?.close(); ref = null; bufs.forEach { Engine.freeDirect(it) }; bufs.clear(); aux.close() }
 }
 
 /**
@@ -276,7 +315,7 @@ object MossText {
     fun ids(dir: File, prompt: String): IntArray = MossGen.promptIds(tokenizer(dir), prompt)
     /** the encoder's output for [ids] (the same ids and folder as last time: the kept one) */
     fun hidden(qteDir: File, ids: IntArray, log: (String) -> Unit = {}): Pair<FloatArray, Int> {
-        val key = qteDir.absolutePath + ":" + ids.joinToString(",")
+        val key = qteDir.absolutePath + ":" + EncKeep.mark(qteDir) + ":" + ids.joinToString(",")   // the files too: another format in the same folder
         synchronized(this) { if (key == lastKey) last?.let { log("  text encoder: the same prompt, kept"); return it to ids.size } }
         val t0 = System.currentTimeMillis()
         val h = (Engine.openQte(qteDir) ?: error("the text encoder could not open $qteDir")).use { it.encode(ids) }

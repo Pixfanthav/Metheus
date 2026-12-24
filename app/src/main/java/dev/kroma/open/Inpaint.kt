@@ -23,7 +23,8 @@ import java.io.File
 object Img2Img {
     class Ready(val latent: FloatArray, val mask: FloatArray?)
 
-    fun prepare(root: File, src: Bitmap, W: Int, H: Int, fit: Boolean, maskFile: File?): Ready {
+    /** [encode]: the framed picture [W] x [H] -> its latent (Krea 2's and Anima's VAE unless a model brings its own) */
+    fun prepare(root: File, src: Bitmap, W: Int, H: Int, fit: Boolean, maskFile: File?, encode: (Bitmap) -> FloatArray = { KreaGen.encode(root, it, W, H) }): Ready {
         val k = if (fit) minOf(W.toFloat() / src.width, H.toFloat() / src.height) else maxOf(W.toFloat() / src.width, H.toFloat() / src.height)
         val sw = Math.round(src.width * k).coerceAtLeast(1); val sh = Math.round(src.height * k).coerceAtLeast(1)
         val ox = (W - sw) / 2; val oy = (H - sh) / 2                     // where the scaled picture's corner lands in the frame (negative: cut)
@@ -48,7 +49,7 @@ object Img2Img {
             for (i in 0 until W * H) { val x = i % W - ox; val y = i / W - oy; if (x !in 0 until sw || y !in 0 until sh) px[i] = bp[i] }
         }
         val framed = Bitmap.createBitmap(px, W, H, Bitmap.Config.ARGB_8888)
-        val z = KreaGen.encode(root, framed, W, H); framed.recycle()
+        val z = encode(framed); framed.recycle()
         val LW = W / 8; val LH = H / 8
         val pad = FloatArray(LW * LH); val paint = FloatArray(LW * LH)
         if (fit && (sw < W || sh < H)) {
@@ -109,7 +110,8 @@ class MaskView(ctx: Context, private val pic: Bitmap, val mask: Bitmap) : View(c
 
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
-        setMeasuredDimension(width, minOf((width.toFloat() * pic.height / pic.width).toInt(), (resources.displayMetrics.heightPixels * 0.6f).toInt()))
+        setMeasuredDimension(width, minOf((width.toFloat() * pic.height / pic.width).toInt(), (resources.displayMetrics.heightPixels * 0.6f).toInt(),
+            if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else MeasureSpec.getSize(h)))       // the dialog gives it what the rows below leave
     }
     // two fingers zoom (up to 6x) and move the picture; one finger paints (or taps, in point-select mode). Once a second finger
     // comes, nothing more is painted until every finger is lifted, so a pinch leaves no stray line

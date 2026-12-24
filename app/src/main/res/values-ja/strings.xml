@@ -418,7 +418,7 @@
     <string name="info_seed_d" formatted="false">"シード %d"</string>
     <string name="info_made_in_s" formatted="false">"生成時間 %s"</string>
     <string name="info_battery" formatted="false">"バッテリー %.1f → %.1f°C (%+.1f)、平均 %.1f°C"</string>
-    <string name="translation_only_from">"翻訳は韓国語・日本語・中国語・ロシア語から英語のみ対応しています。その他の言語ではプロンプトを英語で書いてください。"</string>
+    <string name="translation_only_from">"翻訳は韓国語・日本語・中国語・ロシア語・フランス語・ドイツ語・スペイン語から英語に対応しています。その他の言語ではプロンプトを英語で書いてください。"</string>
     <string name="opt_light">"ライトモード"</string>
     <string name="trial_anima_first">"このチップは試験的な対応です。まず Anima を試してください。Anima が動かない場合、ほかのモデルも動きません。"</string>
     <string name="info_finetune_s" formatted="false">"ファインチューン: %s"</string>
@@ -436,11 +436,11 @@
     <string name="crop_output">"出力 %1$s×%2$s"</string>
     <string name="crop_hint">"枠の中をドラッグで移動、角や辺をドラッグで大きさを変えます。"</string>
     <string name="crop_this">"切り抜き"</string>
+    <string name="crop_put_back">"結果を元の画像全体に戻す"</string>
     <string name="ext_ask_title">"拡張モードをオンにしますか？"</string>
     <string name="ext_ask_msg">"拡張モードではサンプラー、スケジューラー、CFG、shift、ネガティブプロンプト、微調整モデルの読み込み（INT8 コピー付き）、温度表示が使えます。内蔵モデルは蒸留モデルのため一部の値は固定で、微調整モデルではすべて調整できます。あとで設定から変更できます。"</string>
     <string name="ext_ask_on">"オンにする"</string>
     <string name="ext_ask_later">"あとで"</string>
-    <string name="tune_fixed_hint">"このモデルの既定値 · タップで拡張モード"</string>
     <string name="saved_to_file">"ファイルに保存しました。"</string>
     <string name="save_failed">"保存できませんでした。"</string>
     <string name="pictures_in_the_app">"アプリ内に保管した画像"</string>
@@ -496,4 +496,54 @@
     <string name="fixed_prompt">"固定プロンプト"</string>
     <string name="fixed_prompt_hint">"このモデルだけ、プロンプトの前に常に付きます"</string>
     <string name="negative_prompt">"ネガティブプロンプト"</string>
+    <string name="storage_unavailable">現在、端末のストレージを利用できません。アプリを閉じて、しばらくしてから開き直してください。</string>
+    <string name="album_to_gallery">"ギャラリーに保存"</string>
+    <string name="album_to_gallery_n">"%d枚をギャラリーに保存"</string>
+    <string name="ext_for_model">"%s の準備ができました。ファインチューンモデルは拡張モードで選べますが、現在オフです。オンにしますか？"</string>
+    <string name="accel_merged">"高速化 LoRA 統合済み"</string>
+    <string name="accel_merged_ask">"%s には高速化 LoRA（ターボ、4・8 ステップ）がすでに統合されていますか？通常はモデルのページに書かれています。統合済みなら、アプリのターボ LoRA は使いません。二重にかけると色が崩れます。後から拡張設定で変更できます。"</string>
+    <string name="accel_merged_name">"ファイル名からは統合済みのようです。"</string>
+    <string name="accel_yes">"はい"</string>
+    <string name="accel_no">"いいえ"</string>
+    <string name="opt_auto_upscale">"生成後に自動で×2拡大"</string>
+    <string name="scout_btn">"先に構図を%d件見る"</string>
+    <string name="scout_pick">"構図を選ぶ"</string>
+    <string name="scout_note">"最初の数ステップだけの大まかな見た目です。タップすると最後まで描きます。"</string>
+    <string name="scout_more">"別の構図"</string>
+    <string name="scout_start">"開始画像を使うときは構図を先に見られません。"</string>
+    <string name="moss_needs_encoder">"MOSS-Image で開始画像を使うには画像エンコーダー (69 MB) が必要です。モデル一覧からダウンロードできます。"</string>
+    <string name="scout_few_steps">"2 ステップ以上が必要です。"</string>
+    <string name="undo">"元に戻す"</string>
+    <string name="redo">"やり直す"</string>
+    <string name="theme">"テーマ"</string>
+    <string name="theme_icon">"アプリアイコン"</string>
+    <string name="theme_accent">"アクセントカラー"</string>
+    <string name="theme_icon_ask">"アイコンを変えるとアプリが閉じることがあります。ホーム画面からアイコンが消えた場合は、アプリ一覧から追加し直してください。"</string>
+    <string name="theme_icon_go">"変更"</string>
+    <string name="moss_ref_add">"+ キャラクター参照画像を追加"</string>
+    <string name="moss_ref_change">"キャラクター参照画像を変更"</string>
+    <string name="moss_ref_remove">"外す"</string>
+    <string name="moss_ref_whole">"画像全体を参照"</string>
+    <string name="moss_ref_painted">"塗った部分だけ参照 ✓"</string>
+    <string name="moss_ref_paint_hint">"キャラクターを塗ってください。塗っていない部分は参照しません。2本指で拡大できます。"</string>
+    <string name="moss_ref_strength">"参照の強さ"</string>
+    <string name="moss_ref_storage">"キャラクター参照 (SnapRef)"</string>
+    <string name="moss_ref_about">"キャラクターの画像を1枚入れ、プロンプトには場面だけを書きます。キャラクターと絵柄は画像から取り込みます。\n\nArcAnima の SnapRef Moss v4(Apache 2.0、%1$d MB)が必要です。服や細部は変わることがあります。"</string>
+    <string name="moss_ref_reading">"参照画像を読み込み中… %1$d%%"</string>
+    <string name="moss_ref_converting">"参照ファイルを準備中… %1$d%%"</string>
+    <string name="moss_ref_ready">"キャラクター参照を使えます。画像を選んでください。"</string>
+    <string name="moss_ref_damaged">"ダウンロードしたファイルが壊れています。もう一度ダウンロードしてください。"</string>
+    <string name="moss_ref_no_room">"参照用の空き容量が足りません。必要 %1$s、空き %2$s"</string>
+    <string name="tool_add">"追加"</string>
+    <string name="tool_remove">"削除"</string>
+    <string name="tool_ref">"参照"</string>
+    <string name="tool_info">"情報"</string>
+    <string name="tool_out_title">"どの比率に広げますか?"</string>
+    <string name="tool_what_edit">"何を変えますか?"</string>
+    <string name="tool_what_add">"何をどこに追加しますか?"</string>
+    <string name="tool_what_remove">"何を消しますか?"</string>
+    <string name="tool_brush">"塗って指定"</string>
+    <string name="tool_ready">"準備ができました。プロンプトを確認して「生成」を押してください。"</string>
+    <string name="need_files">"%1$s はまだこの端末にありません。今ダウンロードしますか？（%2$s）"</string>
+    <string name="edit_needs_picture">"変更する画像を先に追加してください（最大3枚）。"</string>
 </resources>

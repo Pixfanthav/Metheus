@@ -49,6 +49,11 @@ internal fun MainActivity.toggle(label: String, on: Boolean, onWant: (Boolean) -
     return Toggle(sw) { set(it) }
 }
 
+/** The fold mark after a text, as large as a finger can see it (the letter ▾ was a few dots wide) */
+internal fun TextView.foldArrow(color: Int, open: Boolean = false, dp: Int = 22) { val d = resources.displayMetrics.density
+    val i = context.getDrawable(if (open) R.drawable.ic_fold_open else R.drawable.ic_fold)!!.mutate().apply { setTint(color); setBounds(0, 0, (dp * d).toInt(), (dp * d).toInt()) }
+    setCompoundDrawables(null, null, i, null); compoundDrawablePadding = (4 * d).toInt() }
+
 /**
  * One choice out of many: a row that shows the chosen one and opens the list under it. [hints] is a second, smaller line for an
  * entry ("" for none). Returns the row and a setter for the shown choice.
@@ -61,7 +66,7 @@ internal fun MainActivity.dropdown(title: String, labels: List<String>, start: I
         background = ripple(round(FIELD, 14)); minimumHeight = px(50); setPadding(px(18), px(6), px(16), px(6)); isClickable = true; isFocusable = true
         addView(TextView(this@dropdown).apply { text = title; textSize = 14f; setTextColor(MUTED) })
         addView(value, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = px(12) })
-        addView(TextView(this@dropdown).apply { text = "  ▾"; textSize = 15f; setTextColor(ACCENT) })
+        addView(TextView(this@dropdown).apply { text = ""; textSize = 15f; foldArrow(ACCENT) })
     }
     fun show(i: Int) { sel = i.coerceIn(0, maxOf(0, labels.size - 1)); value.text = labels.getOrElse(sel) { "" }; head.contentDescription = "$title: ${value.text}" }
     head.setOnClickListener {

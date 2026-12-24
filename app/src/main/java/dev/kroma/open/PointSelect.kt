@@ -46,9 +46,9 @@ class PointSelect(root: File, private val pic: Bitmap) : AutoCloseable {
         }.getOrElse { log("point select: the model failed (${it.message}), colour fill instead"); close(); false }
     }
 
-    /** the selection at picture pixel ([x], [y]): true where selected */
     /** the colour fill even with the model in (the person's choice: a flat-coloured area, a part of a thing the model takes whole) */
     @Volatile var colourOnly = false
+    /** the selection at picture pixel ([x], [y]): true where selected */
     fun select(x: Int, y: Int): BooleanArray = (if (dec != null && !colourOnly) runCatching { bySam(x, y) }.getOrNull() else null) ?: byColour(x, y)
 
     private fun bySam(x: Int, y: Int): BooleanArray {

@@ -418,7 +418,7 @@
     <string name="info_seed_d" formatted="false">"Сид %d"</string>
     <string name="info_made_in_s" formatted="false">"Создано за %s"</string>
     <string name="info_battery" formatted="false">"Батарея %.1f → %.1f°C (%+.1f), в среднем %.1f°C"</string>
-    <string name="translation_only_from">"Перевод работает только с корейского, японского, китайского и русского на английский. На других языках пишите запрос по-английски."</string>
+    <string name="translation_only_from">"Перевод работает с корейского, японского, китайского, русского, французского, немецкого и испанского на английский. На других языках пишите промпт по-английски."</string>
     <string name="opt_light">"Светлая тема"</string>
     <string name="trial_anima_first">"Пробная поддержка этого чипа. Сначала попробуйте Anima: если Anima здесь не работает, другие модели тоже не заработают."</string>
     <string name="info_finetune_s" formatted="false">"Дообученная модель: %s"</string>
@@ -436,11 +436,11 @@
     <string name="crop_output">"Выход %1$s×%2$s"</string>
     <string name="crop_hint">"Тяните внутри рамки, чтобы сдвинуть её, за угол или край, чтобы изменить размер."</string>
     <string name="crop_this">"Обрезать"</string>
+    <string name="crop_put_back">"Вставить результат обратно в целую картинку"</string>
     <string name="ext_ask_title">"Включить расширенный режим?"</string>
     <string name="ext_ask_msg">"В расширенном режиме доступны сэмплер, планировщик, CFG, shift и негативный промпт, импорт дообученных моделей (с копией INT8) и показ температуры. Встроенные модели дистиллированы, поэтому часть значений для них фиксирована; у дообученных моделей настраивается всё. Это можно изменить позже в настройках."</string>
     <string name="ext_ask_on">"Включить"</string>
     <string name="ext_ask_later">"Не сейчас"</string>
-    <string name="tune_fixed_hint">"значения модели · нажмите для расширенного режима"</string>
     <string name="saved_to_file">"Сохранено в файл."</string>
     <string name="save_failed">"Не удалось сохранить."</string>
     <string name="pictures_in_the_app">"Картинки в приложении"</string>
@@ -496,4 +496,54 @@
     <string name="fixed_prompt">"Постоянный промпт"</string>
     <string name="fixed_prompt_hint">"Только для этой модели, всегда ставится перед промптом"</string>
     <string name="negative_prompt">"Негативный промпт"</string>
+    <string name="storage_unavailable">Память телефона сейчас недоступна. Закройте приложение и откройте его снова чуть позже.</string>
+    <string name="album_to_gallery">"В галерею"</string>
+    <string name="album_to_gallery_n">"%d в галерею"</string>
+    <string name="ext_for_model">"%s готова. Дообученные модели выбираются в расширенном режиме, а он выключен. Включить?"</string>
+    <string name="accel_merged">"Ускорение уже встроено"</string>
+    <string name="accel_merged_ask">"В %s уже встроена ускоряющая LoRA (турбо, 4 или 8 шагов)? Обычно это указано на странице модели. Если да, приложение не добавит свою турбо-LoRA: две сразу искажают цвета. Позже это можно изменить в расширенных настройках."</string>
+    <string name="accel_merged_name">"Судя по имени файла, встроена."</string>
+    <string name="accel_yes">"Да"</string>
+    <string name="accel_no">"Нет"</string>
+    <string name="opt_auto_upscale">"Увеличивать ×2 после генерации"</string>
+    <string name="scout_btn">"Сначала посмотреть композиции (%d)"</string>
+    <string name="scout_pick">"Выберите композицию"</string>
+    <string name="scout_note">"Приблизительный вид после первых шагов. Нажмите, чтобы дорисовать полностью."</string>
+    <string name="scout_more">"Другие"</string>
+    <string name="scout_start">"С начальным изображением предпросмотр композиций недоступен."</string>
+    <string name="moss_needs_encoder">"Чтобы использовать начальное изображение, MOSS-Image нужен кодировщик изображений (69 МБ). Его можно скачать в списке моделей."</string>
+    <string name="scout_few_steps">"Нужно не менее 2 шагов."</string>
+    <string name="undo">"Отменить"</string>
+    <string name="redo">"Повторить"</string>
+    <string name="theme">"Тема"</string>
+    <string name="theme_icon">"Значок приложения"</string>
+    <string name="theme_accent">"Акцентный цвет"</string>
+    <string name="theme_icon_ask">"При смене значка приложение может закрыться. Если значок исчезнет с главного экрана, добавьте его снова из списка приложений."</string>
+    <string name="theme_icon_go">"Сменить"</string>
+    <string name="moss_ref_add">"+ Добавить референс персонажа"</string>
+    <string name="moss_ref_change">"Сменить референс персонажа"</string>
+    <string name="moss_ref_remove">"Убрать"</string>
+    <string name="moss_ref_whole">"Читается вся картинка"</string>
+    <string name="moss_ref_painted">"Только закрашенное ✓"</string>
+    <string name="moss_ref_paint_hint">"Закрасьте персонажа. Незакрашенное не учитывается. Двумя пальцами можно увеличить."</string>
+    <string name="moss_ref_strength">"Сила референса"</string>
+    <string name="moss_ref_storage">"Референс персонажа (SnapRef)"</string>
+    <string name="moss_ref_about">"Добавьте одну картинку персонажа, а в запросе опишите только сцену: персонаж и стиль рисовки берутся с картинки.\n\nНужен SnapRef Moss v4 от ArcAnima (Apache 2.0, %1$d МБ). Одежда и мелкие детали могут меняться."</string>
+    <string name="moss_ref_reading">"Чтение референса… %1$d%%"</string>
+    <string name="moss_ref_converting">"Подготовка файлов референса… %1$d%%"</string>
+    <string name="moss_ref_ready">"Референс персонажа готов. Выберите картинку."</string>
+    <string name="moss_ref_damaged">"скачанный файл повреждён, скачайте его ещё раз"</string>
+    <string name="moss_ref_no_room">"не хватает места для референса: нужно %1$s, свободно %2$s"</string>
+    <string name="tool_add">"Добавить"</string>
+    <string name="tool_remove">"Убрать"</string>
+    <string name="tool_ref">"Референс"</string>
+    <string name="tool_info">"Инфо"</string>
+    <string name="tool_out_title">"До какого формата расширить?"</string>
+    <string name="tool_what_edit">"Что изменить?"</string>
+    <string name="tool_what_add">"Что добавить и куда?"</string>
+    <string name="tool_what_remove">"Что убрать?"</string>
+    <string name="tool_brush">"Закрасить"</string>
+    <string name="tool_ready">"Всё готово. Проверьте промпт и нажмите «Создать»."</string>
+    <string name="need_files">"%1$s ещё нет на этом телефоне. Скачать сейчас (%2$s)?"</string>
+    <string name="edit_needs_picture">"Сначала добавьте изображение, которое нужно изменить (до 3)."</string>
 </resources>

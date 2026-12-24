@@ -25,7 +25,7 @@ class ApiService : Service() {
         val lan = prefs.getBoolean("api_lan", false); val port = LocalApi.portOf(prefs)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, tr(R.string.local_api), NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        val open = PendingIntent.getActivity(this, 0, Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(this, CH).setSmallIcon(android.R.drawable.ic_menu_share)
             .setContentTitle(tr(R.string.local_api_on)).setContentText((if (lan) "0.0.0.0" else "127.0.0.1") + ":" + port)

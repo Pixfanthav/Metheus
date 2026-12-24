@@ -12,7 +12,7 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
     fun step(patches: FloatArray, ctx: FloatArray, cos: FloatArray, sin: FloatArray, kvalid: Int, mods: FloatArray, fmod: FloatArray, res: FloatArray) {
         val e = nStep(h, patches, ctx, cos, sin, kvalid, mods, fmod, res)
         if (e == -99) throw InterruptedException("stopped after a block")
-        if (e != 0) error("engine step failed: ${Engine.why(e)}")
+        if (e != 0) error("engine step failed: ${Engine.why(e)}" + Engine.lastErr().let { if (it.isEmpty()) "" else " ($it)" })
     }
     override fun close() { if (h != 0L) { nClose(h); h = 0L } }
     /** blocks finished in the step running now */
@@ -59,13 +59,16 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
         internal fun dspRetry(what: String, open: () -> Long): Long {
             var h = open(); var i = 0
             while (h == 0L && i < WAITS.size) {
-                if (i == 0) { Logs.add("  $what: the DSP did not open"); Logs.ownLog() }
+                if (i == 0) { Logs.add("  $what: the DSP did not open" + lastErr().let { if (it.isEmpty()) "" else " ($it)" }); Logs.ownLog() }
                 if (onWait?.invoke(WAITS[i]) == false) break
                 Thread.sleep(WAITS[i] * 1000L); h = open(); i++
             }
-            if (i > 0) { onWait?.invoke(0); Logs.add("  $what: " + if (h != 0L) "opened at try ${i + 1}" else "still refused after ${i + 1} tries") }
+            if (i > 0) { onWait?.invoke(0); Logs.add("  $what: " + if (h != 0L) "opened at try ${i + 1}" else "still refused after ${i + 1} tries" + lastErr().let { if (it.isEmpty()) "" else " ($it)" }) }
             return h
         }
+        /** the engine's last failure in words (a file it could not read and why, a memory it could not get), "" if none */
+        fun lastErr(): String = if (!loaded) "" else runCatching { nLastErr() }.getOrDefault("")
+        @JvmStatic private external fun nLastErr(): String
         private fun arch(chip: Chip?) = chip?.arch
         /** the engine can be tried here with these files (the DSP may still refuse when it opens) */
         fun usable(dir: File) = loaded && arch(Chip.detect()) != null && File(dir, "embed.f16").exists()
@@ -208,6 +211,8 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
             // with 5.9GB free); three big buffers and the scratch (3.1GB) ran. So all of it stays under 3.3GB.
             val scrMb = when {
                 File(dir, "zimg.txt").isFile -> (tokens.toLong() * (3840 * 5 + 10240) * 2) shr 20
+                // Mage-Flow: its scratch (6 L D halfwords, kengine mage_double) and the output rows
+                File(dir, "mage.txt").isFile -> (tokens.toLong() * 3072 * 7 * 2) shr 20
                 // the engine's scratch per row (kengine.c nS: 6144*4 + 1536*2 + 16384) and its output rows (L x D fp16), as nK2Open counts them
                 else -> (tokens.toLong() * (6144 * 4 + 1536 * 2 + 16384 + 6144) * 2) shr 20
             }
@@ -270,6 +275,16 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
         // Krea 2 edit: rows [0, split) take tvec (this step), rows [split, L) the reference pictures' tvec0 (time 0)
         @JvmStatic private external fun nK2StepEdit(h: Long, seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer, tvec0: java.nio.FloatBuffer,
                                                     cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer, split: Int, ka: Int, kb: Int, ka2: Int, kb2: Int): Int
+        // SnapRef for MOSS-Image: one pass over a reference picture's tokens that keeps every layer's keys and values in a file, and
+        // the step that attends to them as well (ref 0 or strength 0: the plain step, byte for byte)
+        @JvmStatic private external fun nMossRefRead(h: Long, seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer, cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer,
+                                                     rh: Int, rw: Int, keep: IntArray, drawPath: String, kvPath: String): Long
+        @JvmStatic private external fun nMossRefOpen(kvPath: String, drawPath: String): Long
+        @JvmStatic private external fun nMossRefClose(ref: Long)
+        @JvmStatic private external fun nK2StepRef(h: Long, seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer, cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer,
+                                                   ka: Int, kb: Int, ka2: Int, kb2: Int, ref: Long, nImg: Int, textLen: Int, strength: Float): Int
+        /** a reference read earlier, from its file ([kv]); null when the file is not a whole one */
+        fun openMossRef(kv: File, draw: File): MossRef? = if (!loaded || !kv.isFile) null else nMossRefOpen(kv.absolutePath, draw.absolutePath).takeIf { it != 0L }?.let { MossRef(it) }
         /** MOSS-Image's text encoder (Qwen3.5-9B) on the DSP from the converted encoder's folder; null when it cannot open */
         fun openQte(dir: File): Qte? { val a = arch(Chip.detect()) ?: return null
             return if (!loaded || !File(dir, "qte_l0.w").exists()) null else dspRetry("text encoder") { nQteOpen(a, dir.absolutePath) }.takeIf { it != 0L }?.let { Qte(it) } }
@@ -388,6 +403,12 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
         }
         @JvmStatic private external fun nNofp16Info(out: IntArray)
         @JvmStatic private external fun nKteOpen(arch: String, dir: String): Long
+        /** an encoder whose files are in [dir], each one missing there read from [base] (Mage-Flow: its 36th layer and final norm over
+         *  Krea 2's 35 layers, the same Qwen3-VL-4B); null when it cannot open */
+        fun openKteEx(dir: File, base: File): Kte? { val a = arch(Chip.detect()) ?: return null
+            return if (!loaded || !File(dir, "kte.txt").isFile || !File(base, "kte_l0.w").isFile) null
+                   else dspRetry("text encoder") { nKteOpenEx(a, dir.absolutePath, base.absolutePath) }.takeIf { it != 0L }?.let { Kte(it) } }
+        @JvmStatic private external fun nKteOpenEx(arch: String, dir: String, baseOrCfg: String?): Long
         @JvmStatic private external fun nKteEncode(h: Long, emb: String, ids: IntArray, out: FloatArray): Int
         // Krea 2 edit: the encoder with pictures in the prompt (ids -1 where a vision row goes, in order), the 3 x T MRoPE
         // positions (t, h, w rows) and the vision tower's DeepStack features [3 x nvis x 2560], added after layers 0..2
@@ -489,6 +510,9 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
         override fun close() { if (h != 0L) { nMossAuxClose(h); h = 0L } }
     }
 
+    /** a reference picture as MOSS-Image's blocks read it (SnapRef): the open file of keys and values */
+    class MossRef internal constructor(internal var h: Long) : AutoCloseable { override fun close() { if (h != 0L) { nMossRefClose(h); h = 0L } } }
+
     /** One pass through the blocks: seq (direct, [tokens x 6144]) in and out; keys [ka, kb) and [ka2, kb2) masked */
     class K2 internal constructor(private var h: Long) : AutoCloseable {
         /** [M x N] from x [M x K] on the HMX; W [N x K] at [woff] of [aux] */
@@ -499,21 +523,32 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
         fun step(seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer, cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer, ka: Int, kb: Int, ka2: Int, kb2: Int) {
             val e = nK2Step(h, seq, tvec, cos, sin, ka, kb, ka2, kb2)
             if (e == -99) throw InterruptedException("stopped after a block")
-            if (e != 0) error("engine step failed: ${Engine.why(e)}")
+            if (e != 0) error("engine step failed: ${Engine.why(e)}" + Engine.lastErr().let { if (it.isEmpty()) "" else " ($it)" })
         }
         fun stepRange(seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer?, cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer,
                       b0: Int, b1: Int, L: Int, ka: Int, kb: Int, ka2: Int = 0, kb2: Int = 0) {
             val e = nK2StepRange(h, seq, tvec, cos, sin, b0, b1, L, ka, kb, ka2, kb2)
             if (e == -99) throw InterruptedException("stopped after a block")
-            if (e != 0) error("engine stepRange failed: ${Engine.why(e)}")
+            if (e != 0) error("engine stepRange failed: ${Engine.why(e)}" + Engine.lastErr().let { if (it.isEmpty()) "" else " ($it)" })
         }
         /** an edit step: [tvec0] (time 0) for the reference rows from [split] on; split = text rows + target rows, even */
         fun stepEdit(seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer, tvec0: java.nio.FloatBuffer, cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer,
                      split: Int, ka: Int, kb: Int, ka2: Int, kb2: Int) {
             val e = nK2StepEdit(h, seq, tvec, tvec0, cos, sin, split, ka, kb, ka2, kb2)
             if (e == -99) throw InterruptedException("stopped after a block")
-            if (e != 0) error("engine edit step failed: ${Engine.why(e)}")
+            if (e != 0) error("engine edit step failed: ${Engine.why(e)}" + Engine.lastErr().let { if (it.isEmpty()) "" else " ($it)" })
         }
+        /** a step whose picture rows [0, nImg) also attend to [ref]; [textLen] text rows after them */
+        fun stepRef(seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer, cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer, ka: Int, kb: Int,
+                    ref: MossRef, nImg: Int, textLen: Int, strength: Float) {
+            val e = nK2StepRef(h, seq, tvec, cos, sin, ka, kb, 0, 0, ref.h, nImg, textLen, strength)
+            if (e == -99) throw InterruptedException("stopped after a block")
+            if (e != 0) error("engine reference step failed: ${Engine.why(e)}" + Engine.lastErr().let { if (it.isEmpty()) "" else " ($it)" })
+        }
+        /** reads a reference of [rh] x [rw] tokens through this session (opened with the reading LoRA in its set) into [kv]; [keep]: the tokens to keep.
+         *  Null when it did not finish ([Engine.lastErr], nothing there after a stop) */
+        fun readRef(seq: java.nio.FloatBuffer, tvec: java.nio.FloatBuffer, cos: java.nio.FloatBuffer, sin: java.nio.FloatBuffer, rh: Int, rw: Int, keep: IntArray, draw: File, kv: File): MossRef? =
+            nMossRefRead(h, seq, tvec, cos, sin, rh, rw, keep, draw.absolutePath, kv.absolutePath).takeIf { it != 0L }?.let { MossRef(it) }
         override fun close() { if (h != 0L) { nK2Close(h); h = 0L } }
         fun progress() = if (h != 0L) nK2Progress(h) else 0
     }

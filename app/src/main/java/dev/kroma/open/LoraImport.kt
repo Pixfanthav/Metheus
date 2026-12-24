@@ -53,6 +53,9 @@ object LoraImport {
         "tmlp_2" to "tmlp.2", "tmlp.2" to "tmlp.2", "time_embed.linear_2" to "tmlp.2", "tproj_1" to "tproj.1", "tproj.1" to "tproj.1", "time_mod_proj" to "tproj.1")
     /** their (in, out): the first and last layers (first.onnx / last.onnx) and the timestep path (tpath.bf16) */
     val OUTER_IO = mapOf("first" to (64 to 6144), "last.linear" to (6144 to 64), "tmlp.0" to (256 to 6144), "tmlp.2" to (6144 to 6144), "tproj.1" to (6144 to 36864))
+    private val MAGNITUDE = Regex("(.*)\\.lora_magnitude_vector(?:\\.[^.]+)?(?:\\.weight)?$")
+    /** PEFT's adapter_config.json, where the file being converted had one beside it: most of its LoRAs say their alpha only there */
+    @Volatile var beside: JSONObject? = null
     private val DOWN = Regex("(.*)\\.(lora_A|lora_down|lora\\.down)(?:\\.([^.]+))?\\.weight$")
 
     /** diffusers / peft / kohya names -> the checkpoint's own (blocks.N.attn.wq, txtfusion.*.mlp.up, ...). */
@@ -119,6 +122,7 @@ object LoraImport {
     /** The tensors of a safetensors file by name, read one at a time. */
     private class Reader(val raf: RandomAccessFile) {
         val ts = HashMap<String, T>(); private val base0: Long
+        val peftMag = HashSet<String>()                                // the bases whose magnitude is PEFT's
         var meta: JSONObject? = null                                   // the file's own __metadata__, for [infoOf]
         private val total = raf.length().coerceAtLeast(1); private var got = 0L; private var shown = -1
         private fun tick(n: Long) { got += n; val p = (got * 100 / total).toInt().coerceAtMost(99); if (p != shown) { shown = p; progress?.invoke(p / 100f) } }
@@ -132,7 +136,8 @@ object LoraImport {
             for (k in hdr.keys()) {
                 if (k == "__metadata__") continue
                 val o = hdr.getJSONObject(k); val sh = o.getJSONArray("shape"); val off = o.getJSONArray("data_offsets")
-                ts[k] = T(o.getString("dtype"), IntArray(sh.length()) { sh.getInt(it) }, off.getLong(0), off.getLong(1))
+                // PEFT's name for a DoRA's magnitude (one value a row of the output): dora_scale, but over the length of the changed row ([peftMag])
+                ts[MAGNITUDE.matchEntire(k)?.let { peftMag.add(it.groupValues[1]); it.groupValues[1] + ".dora_scale" } ?: k] = T(o.getString("dtype"), IntArray(sh.length()) { sh.getInt(it) }, off.getLong(0), off.getLong(1))
             }
         }
         fun read(t: T): FloatArray {
@@ -176,9 +181,10 @@ object LoraImport {
         }
         /** what diffusers (peft) writes instead of .alpha tensors: lora_alpha, r, use_rslora, alpha_pattern, under "<component>." names */
         private val peft: Map<String, Any?>? by lazy {
-            val o = meta?.optString("lora_adapter_metadata")?.takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@lazy null
+            val own = meta?.optString("lora_adapter_metadata")?.takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }; val o = own ?: beside ?: return@lazy null
             val pre = o.keys().asSequence().firstOrNull { it.endsWith("lora_alpha") }?.removeSuffix("lora_alpha") ?: return@lazy null
-            mapOf("alpha" to o.optDouble(pre + "lora_alpha", Double.NaN), "rs" to o.optBoolean(pre + "use_rslora", false), "pat" to o.optJSONObject(pre + "alpha_pattern"))
+            mapOf("alpha" to o.optDouble(pre + "lora_alpha", Double.NaN), "rs" to o.optBoolean(pre + "use_rslora", false), "pat" to o.optJSONObject(pre + "alpha_pattern"),
+                "r" to if (own != null) 0 else o.optInt("r").takeIf { (o.optJSONObject("rank_pattern")?.length() ?: 0) == 0 } ?: 0)
         }
         private val kohyaRs: Boolean by lazy {
             // a JSON object of strings ({"rs_lora": "True", "dropout": ...}): the rs_lora value itself, not any "true" in the text
@@ -191,7 +197,7 @@ object LoraImport {
          *  use_rslora: a pix LoRA at r 64, alpha 128 once went in at 1/16 of its strength), else 1 */
         fun scale(base: String, alpha: String?, r: Int): Float {
             alpha?.let { val a = read(ts[it]!!)[0]; return (if (kohyaRs || peft?.get("rs") == true) a / Math.sqrt(r.toDouble()) else a / r.toDouble()).toFloat() }
-            val p = peft ?: return 1f
+            val p = peft ?: return 1f; (p["r"] as Int).let { if (it != 0 && it != r) return 1f }      // the config beside it is another file's
             var a = p["alpha"] as Double
             (p["pat"] as JSONObject?)?.let { pat -> pat.keys().asSequence().firstOrNull { Regex("(.*\\.)?($it)$").matches(base) }?.let { a = pat.getDouble(it) } }
             if (a.isNaN()) return 1f
@@ -230,7 +236,7 @@ object LoraImport {
     /** a DoRA magnitude beside the change of [name]: on the output axis when it has a value per output row (ComfyUI's test) */
     private fun putDora(rd: Reader, base: String, name: String, out: File, outD: Int): Boolean {
         val t = rd.ts["$base.dora_scale"] ?: return false
-        val v = rd.read(t); writeF32(File(out, "$name.dora.f32"), intArrayOf(if (t.shape[0] == outD) 0 else 1, v.size), v); return true
+        val v = rd.read(t); writeF32(File(out, "$name.dora.f32"), intArrayOf(if (base in rd.peftMag && t.shape[0] == outD) 2 else if (t.shape[0] == outD) 0 else 1, v.size), v); return true
     }
     /** Slice an output-axis DoRA magnitude for a fused Linear split along output rows. */
     private fun putDoraSplitRows(rd: Reader, base: String, names: List<String>, rowCounts: List<Int>, out: File) {
@@ -241,7 +247,7 @@ object LoraImport {
         var r0 = 0
         for (idx in names.indices) {
             val n = rowCounts[idx]
-            writeF32(File(out, "${names[idx]}.dora.f32"), intArrayOf(0, n), v.copyOfRange(r0, r0 + n))
+            writeF32(File(out, "${names[idx]}.dora.f32"), intArrayOf(if (base in rd.peftMag) 2 else 0, n), v.copyOfRange(r0, r0 + n))
             r0 += n
         }
     }
@@ -855,6 +861,46 @@ object LoraImport {
         if (done == 0) { out.deleteRecursively(); error(UNSUPPORTED) }
         File(out, "info.json").writeText(infoOf(src).put("source", src.name).put("pairs", done).put("skipped", skipped).toString())
         Result(done, skipped)
+    }
+
+    /**
+     * SnapRef for MOSS-Image (snapref-moss/1) into what the engine reads: read/ (the reading LoRA, a MOSS LoRA folder like [convertMoss]'s), role.f32 (added to a
+     * reference's time embedding) and, last, snapref_draw.bin (a 32-byte header, lam [layers x heads] f32, then per layer the drawing LoRA's q.A q.B o.A o.B in fp16).
+     */
+    fun convertSnapRef(src: File, dir: File) = RandomAccessFile(src, "r").use { raf ->
+        val rd = Reader(raf); val ts = rd.ts; val nb = 42; val d = 3072; val h = 24
+        val about = rd.meta?.optString("snapref")?.takeIf { it.isNotEmpty() }?.let { JSONObject(it) } ?: error(UNSUPPORTED)
+        require(about.optString("format") == "snapref-moss/1") { UNSUPPORTED }
+        val rank = about.getInt("rank"); val scale = (about.optDouble("alpha", rank.toDouble()) / rank).toFloat()
+        val two = ts.containsKey("character.lam"); val cr = if (two) about.getInt("character_rank") else rank
+        require(rank in 1..512 && cr in 1..rank && (!two || cr < rank && scale == 1f)) { UNSUPPORTED }
+        fun t(n: String, vararg s: Int): FloatArray { val x = rd.read(ts[n]?.takeIf { it.shape.contentEquals(s) } ?: error("$UNSUPPORTED ($n)"))
+            ts[n + "_scale"]?.let { q -> require(s.size == 2 && q.shape.contentEquals(intArrayOf(s[0], 1))) { UNSUPPORTED }; val k = rd.read(q); for (i in x.indices) x[i] *= k[i / s[1]] }
+            return x }
+        /** the ranks from [a] to [z] of a pair's A [rank x n] or B [n x rank] */
+        fun down(x: FloatArray, n: Int, a: Int, z: Int) = if (a == 0 && z == rank) x else x.copyOfRange(a * n, z * n)
+        fun up(x: FloatArray, a: Int, z: Int) = if (a == 0 && z == rank) x else FloatArray(x.size / rank * (z - a)) { x[it / (z - a) * rank + a + it % (z - a)] }
+        val read = File(dir, "read"); val draw = File(dir, "snapref_draw.bin"); draw.delete(); read.deleteRecursively(); read.mkdirs()
+        val parts = listOf(Triple(read, 0, cr))        // v4: the first ranks are the character's, the rest the drawing style's (not used)
+        for (i in 0 until nb) {
+            for (m in listOf("q", "k", "v", "o", "ffn_down")) { val (inD, outD) = MOSS_IO[m]!!; val p = "read.layers.$i.$m"; val a = t("$p.A", rank, inD); val b = t("$p.B", outD, rank)
+                for ((f, r0, r1) in parts) { write(File(f, "layers.$i.proj.$m.A.f16"), down(a, inD, r0, r1)); write(File(f, "layers.$i.proj.$m.B.f16"), up(b, r0, r1), scale) } }
+            val p = "read.layers.$i.ffn_up_gate"; val a = t("$p.A", rank, d); val b = t("$p.B", 16384, rank)
+            for ((f, r0, r1) in parts) { val bb = up(b, r0, r1); val aa = down(a, d, r0, r1)
+                for ((j, m) in listOf("ffn_up", "ffn_gate").withIndex()) { write(File(f, "layers.$i.proj.$m.A.f16"), aa); write(File(f, "layers.$i.proj.$m.B.f16"), bb.copyOfRange(j * bb.size / 2, (j + 1) * bb.size / 2), scale) } }
+        }
+        val role = t("role", d); val rb = ByteBuffer.allocate(d * 4).order(ByteOrder.LITTLE_ENDIAN); role.forEach { rb.putFloat(it) }
+        File(dir, "role.f32").writeBytes(rb.array())
+        for ((f, _, _) in parts) File(f, "info.json").writeText(infoOf(src).put("source", src.name).toString())
+        fun drawing(to: File, r: Int, lam: String) { val tmp = File(dir, to.name + ".tmp")
+            tmp.outputStream().buffered(1 shl 20).use { o ->
+                val head = ByteBuffer.allocate(32 + nb * h * 4).order(ByteOrder.LITTLE_ENDIAN)
+                intArrayOf(0x46524E53, 1, nb, d, h, r, 0, 0).forEach { head.putInt(it) }; t(lam, nb, h).forEach { head.putFloat(it) }; o.write(head.array())
+                fun put(x: FloatArray, s: Float) { val bb = ByteBuffer.allocate(x.size * 2).order(ByteOrder.LITTLE_ENDIAN); for (v in x) bb.putShort(half(v * s)); o.write(bb.array()) }
+                for (i in 0 until nb) for (m in listOf("q", "o")) { put(down(t("draw.layers.$i.$m.A", rank, d), d, 0, r), 1f); put(up(t("draw.layers.$i.$m.B", d, rank), 0, r), scale) }
+            }
+            if (!tmp.renameTo(to)) error("could not move ${to.name} into place") }
+        drawing(draw, cr, if (two) "character.lam" else "lam")
     }
 
     // ---------------------------------------------------------------- Z-Image Turbo

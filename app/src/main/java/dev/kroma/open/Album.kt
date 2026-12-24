@@ -232,6 +232,16 @@ private fun MainActivity.moveOutOfPrivate(pics: List<Pic>) {
         runOnUiThread { albumRefresh?.invoke() }
     }.start()
 }
+/** the app album's pictures copied into the phone's gallery, the app's own kept (the album private: Save to gallery) */
+private fun MainActivity.copyToGallery(pics: List<Uri>) {
+    val src = pics.filter { it.scheme == "file" }.map { File(it.path!!) }
+    if (src.isEmpty()) return
+    Thread {
+        val n = src.count { f -> exportGallery(f, f.lastModified(), follow = false) != null }
+        Logs.add("album: $n of ${src.size} copied to the gallery")
+        runOnUiThread { android.widget.Toast.makeText(this, tr(R.string.saved_to_gallery, n, Folders.name(this)), android.widget.Toast.LENGTH_SHORT).show(); albumRefresh?.invoke() }
+    }.start()
+}
 private fun MainActivity.metaOf(uri: Uri): String? = runCatching { contentResolver.openInputStream(uri)?.use { PngMeta.read(it.readBytes()) } }.getOrNull()
 
 /** the system's confirmation, then the pictures are gone from the gallery (and the album) */
@@ -324,7 +334,9 @@ internal fun MainActivity.openAlbum() {
         // all of what the filters show, at once: a whole category or model can go in one step
         listOf(listOf(button(tr(R.string.album_delete_n, picked.size)) { askDelete(chosen()) },
                       button(tr(R.string.album_share_n, picked.size)) { sharePics(chosen()) },
-                      button(tr(R.string.album_category)) { pickCat() }),
+                      button(tr(R.string.album_category)) { pickCat() }) +
+                    // the album kept private: a way to put some of them in the gallery too, without turning the switch off
+                    (if (Pictures.albumPrivate(this)) listOf(button(tr(R.string.album_to_gallery_n, picked.size)) { copyToGallery(chosen()); picked.clear(); marks() }) else emptyList()),
                listOf(button(tr(R.string.album_select_all)) { picked.addAll(list.map { it.id }); marks() },
                       button(tr(R.string.cancel)) { picked.clear(); marks() })).forEachIndexed { r, row ->
             selBar.addView(LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL
@@ -446,31 +458,50 @@ private fun MainActivity.openAlbumPicture(list: List<Pic>, start: Int, album: Di
     val (catDd, catSet) = dropdown("", cs.map { catLabel(it) }, cs.indexOf(AlbumIndex.cat(name())).coerceAtLeast(0)) { AlbumIndex.setCat(name(), cs[it]); changed() }
     // the bars' labels on one line, smaller when long (Russian wrapped them and a two-line button was cut off by the baseline alignment)
     val shareBtn = button(tr(R.string.share)) { sharePics(listOf(list[at].uri)) }
+    val toGallery = button(tr(R.string.album_to_gallery)) { copyToGallery(listOf(list[at].uri)) }.apply { visibility = if (Pictures.albumPrivate(this@openAlbumPicture)) View.VISIBLE else View.GONE }
     val delBtn = button(tr(R.string.delete)) { dlg.dismiss(); askDelete(listOf(list[at].uri)) }; val closeBtn = button(tr(R.string.close)) { dlg.dismiss() }
-    listOf(use, shareBtn, delBtn, closeBtn).forEach { it.setPadding(px(8), px(6), px(8), px(6)); it.fitOneLine(15f) }
+    star.setPadding(0, px(6), 0, px(6)); star.minWidth = 0; star.minimumWidth = 0; star.setSingleLine()     // the narrow cell: a button's own side padding cut the heart
+    listOf(use, shareBtn, toGallery, delBtn, closeBtn).forEach { it.setPadding(px(8), px(6), px(8), px(6)); it.fitOneLine(15f) }
     val bar1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; setPadding(px(10), px(6), px(10), px(4))
-        listOf(use, shareBtn, star).forEachIndexed { i, v ->
-            addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, if (i == 0) 1.6f else if (i == 2) 0.6f else 1f).apply { if (i > 0) marginStart = px(8) }) } }
+        listOf(use, shareBtn, toGallery, star).forEachIndexed { i, v ->
+            addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, if (i == 0) 1.6f else if (v === star) 0.6f else 1f).apply { if (i > 0) marginStart = px(8) }) } }
     val bar2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; setPadding(px(10), px(8), px(10), px(12))
         listOf(catDd, delBtn, closeBtn).forEachIndexed { i, v ->
             addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, if (i == 0) 1.6f else 1f).apply { if (i > 0) marginStart = px(8) }) } }
+    val pane = InfoPane(this, zoom, info)
     dlg.setContentView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); fitsSystemWindows = true
-        addView(FrameLayout(this@openAlbumPicture).apply { addView(zoom) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(info); addView(bar1); addView(bar2) })
-    zoom.onTap = { info.visibility = if (info.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        addView(pane, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(bar1); addView(bar2) })
+    zoom.onTap = { pane.fold(!pane.folded) }
+    // the pictures on either side, read ahead so a drag shows them coming in (the screen thread's only)
+    val near = HashMap<Int, Bitmap>()
+    val nearMeta = HashMap<Int, String?>()     // and their settings, so the text changes together with the picture
+    fun decode(uri: Uri): Bitmap? { val dm = resources.displayMetrics
+        return runCatching { android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(contentResolver, uri)) { d, inf, _ ->
+            val k = maxOf(1, minOf(inf.size.width / maxOf(1, dm.widthPixels), inf.size.height / maxOf(1, dm.heightPixels))); if (k > 1) d.setTargetSize(inf.size.width / k, inf.size.height / k)
+            d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE } }.getOrNull() }
+    zoom.has = { d -> at + d in list.indices }
+    zoom.peek = { d -> near[at + d] }
+    // the button keeps its place when there is nothing to use (INVISIBLE): the others in its row would widen and shrink again
+    fun told(i: Int, m: String?) { meta = m; info.text = "${i + 1} / ${list.size}\n" + pictureInfo(m); use.visibility = if (m != null && !running) View.VISIBLE else View.INVISIBLE }
     load = { i ->
-        at = i; meta = null; use.visibility = View.GONE; info.text = "${i + 1} / ${list.size}"
+        at = i; near.keys.retainAll { Math.abs(it - i) <= 1 }; nearMeta.keys.retainAll { Math.abs(it - i) <= 1 }
+        val known = nearMeta.containsKey(i)
+        if (known) told(i, nearMeta[i]) else { meta = null; info.text = "${i + 1} / ${list.size}" }
         starLook(); catSet(cs.indexOf(AlbumIndex.cat(name())).coerceAtLeast(0))
         val uri = list[i].uri
+        val have = near[i]; val had = HashSet(near.keys); val hadMeta = HashSet(nearMeta.keys)     // read here: the map is the screen thread's alone
+        have?.let { zoom.show(it) }
         Thread {
-            val dm = resources.displayMetrics
-            val b: Bitmap? = runCatching { android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(contentResolver, uri)) { d, inf, _ ->
-                val k = maxOf(1, minOf(inf.size.width / maxOf(1, dm.widthPixels), inf.size.height / maxOf(1, dm.heightPixels))); if (k > 1) d.setTargetSize(inf.size.width / k, inf.size.height / k)
-                d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE } }.getOrNull()
-            val m = metaOf(uri)
+            if (!known) { val m = metaOf(uri); runOnUiThread { if (dlg.isShowing && at == i) { nearMeta[i] = m; told(i, m) } } }
+            val b: Bitmap? = if (have == null) decode(uri) else null
             // a later swipe may have moved on while this one was decoding: only the picture still wanted is shown
             runOnUiThread { if (!dlg.isShowing || at != i) return@runOnUiThread
-                b?.let { zoom.show(it) }; meta = m; info.text = "${i + 1} / ${list.size}\n" + pictureInfo(m); use.visibility = if (m != null && !running) View.VISIBLE else View.GONE }
+                b?.let { near[i] = it; zoom.show(it) } }     // one shown already is left alone: showing it again undid a drag begun since
+            for (j in intArrayOf(i + 1, i - 1)) if (j in list.indices && j !in hadMeta) { val nm = metaOf(list[j].uri)
+                runOnUiThread { if (dlg.isShowing && Math.abs(at - j) <= 1) nearMeta[j] = nm } }
+            for (j in intArrayOf(i + 1, i - 1)) if (j in list.indices && j !in had) decode(list[j].uri)?.let { nb ->
+                runOnUiThread { if (dlg.isShowing && Math.abs(at - j) <= 1) near[j] = nb } }
         }.start()
     }
     dlg.show(); load(start)

@@ -67,18 +67,19 @@ internal fun MainActivity.loraOf(model: String) = loraList(model).firstOrNull()?
 internal fun MainActivity.strengthText(pct: Int) = strengthOf(pct)
 
 internal fun MainActivity.loraLabel() { val v = loraList(loraModel)
-    // YuE2 comes as it is: no LoRAs, no fine-tunes. Z-Image: no img2img
-    val plain = loraModel == "yue" || loraModel == "zimage"
-    loraBtn?.visibility = if (loraModel == "yue") View.GONE else View.VISIBLE   // Z-Image: LoRAs yes, a start picture no
+    // YuE2 comes as it is: no LoRAs, no fine-tunes. Z-Image and SDXL have no img2img: their pictures are for an edit, where the edit model is here
+    val starts = loraModel != "yue" && (!noStart() || canEdit(loraModel) || editOffered())
+    loraBtn?.visibility = if (loraModel == "yue" || loraModel == "mage") View.GONE else View.VISIBLE   // Z-Image: LoRAs yes, a start picture no
     yueLenBtn?.visibility = if (loraModel == "yue") View.VISIBLE else View.GONE
-    imgStartBtn?.visibility = if (!plain && loraModel != "moss") View.VISIBLE else View.GONE
+    imgStartBtn?.visibility = if (starts) View.VISIBLE else View.GONE
+    refBoxV?.visibility = if (loraModel == "moss") View.VISIBLE else View.GONE
     // Klein takes the start image as its reference (editing), not as img2img: no strength or mask for it
     imgStartBtn?.text = startLabel(); startThumbsRefresh()
-    startModeRow?.visibility = if (canEdit(loraModel)) View.VISIBLE else View.GONE
+    startModeRow?.visibility = if ((canEdit(loraModel) || loraModel != "yue" && editOffered()) && !onlyEdits(loraModel) && !noStart()) View.VISIBLE else View.GONE
     val kleinEdit = loraModel.startsWith("klein") && editMode() && imgStart().isFile
     // a painted mask says where the edit may change the first picture: the automatic "changed part only" is not needed then
     keepRow?.visibility = if (kleinEdit && !imgMask().isFile) View.VISIBLE else View.GONE
-    denoiseBtn?.visibility = if (!plain && loraModel != "moss" && !editMode() && imgStart().isFile) View.VISIBLE else View.GONE
+    denoiseBtn?.visibility = if (starts && !noStart() && !editMode() && imgStart().isFile) View.VISIBLE else View.GONE
     // Klein's img2img has the strength only (no mask, no outpaint yet)
     maskBtn?.visibility = if (loraModel.startsWith("klein")) (if (kleinEdit) View.VISIBLE else View.GONE) else denoiseBtn?.visibility ?: View.GONE
     fitBtn?.visibility = if (loraModel.startsWith("klein")) View.GONE else maskBtn?.visibility ?: View.GONE
@@ -259,8 +260,8 @@ internal fun MainActivity.loraDialog(promptEt: EditText? = null) {
         for ((g, items) in rest.groupBy { loraTag(it) }.toSortedMap().mapValues { e -> e.value.sortedBy { loraTitle(it).lowercase() } }) {
             val shut = g in folded && q.isEmpty()
             add(TextView(this).apply {
-                text = (if (shut) "▸  " else "▾  ") + g + "   " + items.size
-                textSize = 14f; setTextColor(MUTED); setPadding(px(10), px(10), px(10), px(10))
+                text = g + "   " + items.size
+                textSize = 15f; setTextColor(MUTED); foldArrow(MUTED, open = !shut); gravity = Gravity.CENTER_VERTICAL; minHeight = px(46); setPadding(px(10), px(10), px(10), px(10))
                 setOnClickListener { if (shut) folded.remove(g) else folded.add(g); fill() }
             })
             if (!shut) items.forEach { add(row(it)) }
@@ -276,6 +277,8 @@ internal fun MainActivity.loraDialog(promptEt: EditText? = null) {
     val v = column(text("LoRA", 20f, true), search, list,
         button(tr(R.string.add_a_lora_file)) { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_LORA) },
         button(tr(R.string.find_a_lora)) { dlg?.dismiss(); loraBrowser() },
+        // fine-tunes too: their button was only in extended mode's gear, where someone with the mode off never looked
+        *(if (browseKinds().isNotEmpty()) arrayOf(button(tr(R.string.find_a_model_online)) { dlg?.dismiss(); if (!running) loraBrowser(true) }) else emptyArray()),
         button(loraModeLabel()) { pickLoraMode { dlg?.dismiss(); loraDialog(promptEt) } },
         note(tr(R.string.lora_help))).apply { setBackgroundColor(BG) }
     dlg = AlertDialog.Builder(this).setView(ScrollView(this).apply { addView(v) }).setPositiveButton("OK", null).setOnDismissListener { loraRefill = null }.show()
@@ -313,20 +316,28 @@ private fun MainActivity.importModelAs(uri: android.net.Uri, shown: String, size
 /**
  * Getting a fine-tune ready, on a thread with the Generate button as Stop: [source] gives a path the converter can read (a
  * download goes there first), then kconv converts it into custom/[name] and it is chosen for its model. [after] runs at the end.
+ * [streamed]: tried first, converting while downloading; the kind it made, or null when the file needs the ordinary way.
  */
-internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, defaults: Advanced.Defaults? = null, input: android.os.ParcelFileDescriptor? = null, source: () -> String) {
+internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, defaults: Advanced.Defaults? = null, input: android.os.ParcelFileDescriptor? = null,
+                                  streamed: (() -> String?)? = null, source: () -> String) {
     running = true; stopRequested = false; goBtn.text = tr(R.string.stop_2); bar.isIndeterminate = true; bar.visibility = View.VISIBLE
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     val t0 = System.currentTimeMillis()
     thread {
+        var ready = false; var askMerged = false
         val msg = try {
-            val src = source(); if (stopRequested) throw InterruptedException()
-            status(tr(R.string.converting_s).format(name))
-            val kind = Custom.convert(applicationInfo.nativeLibraryDir, models.root, src, name, { stopRequested }, input) { d, n ->
-                runOnUiThread { bar.visibility = View.GONE; grid.visibility = View.VISIBLE; grid.set(d, n) }
-                status(tr(R.string.converting_s_block_d_of_d).format(name, d, n)) }
+            val kind = streamed?.invoke() ?: run {
+                val src = source(); if (stopRequested) throw InterruptedException()
+                status(tr(R.string.converting_s).format(name))
+                Custom.convert(applicationInfo.nativeLibraryDir, models.root, src, name, { stopRequested }, input) { d, n ->
+                    runOnUiThread { bar.visibility = View.GONE; grid.visibility = View.VISIBLE; grid.set(d, n) }
+                    status(tr(R.string.converting_s_block_d_of_d).format(name, d, n)) }
+            }
             defaults?.let { Custom.writeDefaults(File(Custom.root(models.root), name), it) }
-            Advanced.setCustom(kind, name); Logs.add("model ready: $kind in ${(System.currentTimeMillis() - t0) / 1000}s"); warmAfter(kind)
+            Advanced.setCustom(kind, name); Logs.add("model ready: $kind in ${(System.currentTimeMillis() - t0) / 1000}s"); warmAfter(kind); ready = true
+            // MOSS-Image: would the turbo LoRA go on top of it? Not when its page's pictures say how it samples
+            if (kind == "moss" && Advanced.tuningDefault("moss").sampler.startsWith("turbo")) { askMerged = true
+                if (Custom.looksMerged(name)) Custom.setMerged(models.root, name, true) }      // until answered, what the name says
             tr(R.string.s_is_ready_and_chosen_for)
                 .format(name, ModelKind.family(kind))
         } catch (e: InterruptedException) { DlCtl.takeNote()?.let { tr(it) } ?: tr(R.string.stopped_2) }
@@ -334,31 +345,75 @@ internal fun MainActivity.modelJob(name: String, after: () -> Unit = {}, default
               Logs.add("model failed: ${e.message?.take(200)}"); tr(R.string.could_not_get_it_ready_s).format(e.message?.take(160) ?: "") } }
         runCatching { after() }
         runOnUiThread { running = false; goBtn.text = tr(R.string.generate); bar.isIndeterminate = false; bar.progress = 0; bar.visibility = View.INVISIBLE; grid.visibility = View.GONE
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); route(); status(msg) }
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); route(); status(msg)
+            // a fine-tune is picked in extended mode only: brought in with it off (from the LoRA window), it would sit there unseen
+            fun askMode() { if (ready && !Advanced.on && !isFinishing && !isDestroyed) AlertDialog.Builder(this).setMessage(tr(R.string.ext_for_model, name))
+                .setPositiveButton(tr(R.string.ext_ask_on)) { _, _ -> if (!running) { Advanced.on = true; Logs.add("advanced mode true (after a model)"); route() } }
+                .setNegativeButton(tr(R.string.ext_ask_later), null).show() }
+            if (askMerged && !isFinishing && !isDestroyed) {
+                fun answer(v: Boolean) { Custom.setMerged(models.root, name, v); Logs.add("speed-up merged in: $v"); if (!running) route() }
+                AlertDialog.Builder(this).setTitle(tr(R.string.accel_merged))
+                    .setMessage(tr(R.string.accel_merged_ask, name) + if (Custom.looksMerged(name)) "\n\n" + tr(R.string.accel_merged_name) else "")
+                    .setPositiveButton(tr(R.string.accel_yes)) { _, _ -> answer(true) }
+                    .setNegativeButton(tr(R.string.accel_no)) { _, _ -> answer(false) }
+                    .setOnDismissListener { askMode() }.show()
+            } else askMode() }
     }
 }
 
-/** a model found online: downloaded into custom/.download (resumable via .part), converted, the download deleted */
+/** a model found online: downloaded into custom/.download (resumable via .part) and converted on the way ([StreamModel]); a file that
+ *  cannot be (SDXL) is converted once it is whole. The download is deleted at the end. */
 internal fun MainActivity.downloadModel(h: LoraBrowse.Hit) {
     if (running || DlCtl.state == DlCtl.RUNNING) return
     LoraBrowse.hfMirror = models.hfMirror
     // the site's file name as a plain name in the download folder (never a path out of it)
     val tmp = File(Custom.root(models.root), ".download/" + LoraBrowse.safeName(h.file)).apply { parentFile?.mkdirs() }
-    val haveMb = File(tmp.parentFile, tmp.name + ".part").let { if (it.isFile) it.length() shr 20 else 0L }
-    val free = android.os.StatFs(models.root.absolutePath).availableBytes shr 20
-    val out = Custom.outBytes(h.sizeMb.toLong() shl 20, h.fmt) shr 20
-    val remMb = (h.sizeMb - haveMb).coerceAtLeast(0L)
-    if (free < remMb + out + 1024) { status(tr(R.string.not_enough_space_d_gb_needed).format((remMb + out) / 1024 + 1, free / 1024)); return }
+    val part = File(tmp.parentFile, tmp.name + ".part"); val work = File(tmp.parentFile, tmp.name + ".engine")
+    val fmt = Advanced.convertFormat; val name = Custom.freeName(models.root, h.file)
+    // blocks made in another format than the one asked now: from the start (the bytes they were made from are gone)
+    val fmtF = File(tmp.parentFile, tmp.name + ".fmt")
+    if (work.isDirectory && runCatching { fmtF.readText() }.getOrNull() != fmt) { work.deleteRecursively(); part.delete(); tmp.delete() }
+    fun free() = android.os.StatFs(models.root.absolutePath).availableBytes
+    val out = Custom.outBytes(h.sizeMb.toLong() shl 20, h.fmt); val haveMb = part.length() shr 20
+    // the converted model and the least window of the original; kconv counts it to the byte once it has the file's header
+    val need = out + (1280L shl 20) - StreamModel.taken(part) - StreamModel.taken(work)
+    if (free() < need) { status(tr(R.string.not_enough_space_d_gb_needed).format(Custom.gbUp(need), free() shr 30)); return }
     Logs.run("model download"); Logs.add("model download from ${if (h.repo != null) "huggingface" else "civitai"}, ${h.sizeMb}MB${if (haveMb > 0) " (resuming from ${haveMb}MB)" else ""}")
-    DlCtl.begin(File(tmp.parentFile, tmp.name + ".part")) { downloadModel(h) }; showDownloadRow()
-    modelJob(Custom.freeName(models.root, h.file), { tmp.delete() }, h.defaults) {
-        try { LoraBrowse.download(h, tmp, { stopRequested || DlCtl.stop }, LoraBrowse.MODEL_MAX_MB, resume = true) { got, total ->
-            val all = maxOf(total, h.sizeMb.toLong() shl 20)
-            runOnUiThread { bar.isIndeterminate = false; bar.max = (all shr 20).toInt(); bar.progress = (got shr 20).toInt() }
-            status(tr(R.string.downloading_s_d_d_mb)
-                .format(h.file, got shr 20, all shr 20)) }
-        } catch (e: Throwable) { DlCtl.end(stopRequested || DlCtl.stop); showDownloadRow(); throw e }
-        DlCtl.end(false); showDownloadRow()
+    DlCtl.begin(part) { Advanced.convertFormat = fmt; downloadModel(h) }; DlCtl.more = listOf(work, fmtF, tmp); showDownloadRow()
+    val stop = { stopRequested || DlCtl.stop }
+    var blocks = ""; var line = ""
+    fun say() = status(line + if (blocks.isEmpty()) "" else "  ·  $blocks")
+    fun got(got: Long, total: Long) { val all = maxOf(total, h.sizeMb.toLong() shl 20)
+        runOnUiThread { bar.isIndeterminate = false; bar.max = (all shr 20).toInt(); bar.progress = (got shr 20).toInt() }
+        line = tr(R.string.downloading_s_d_d_mb).format(h.file, got shr 20, all shr 20); say() }
+    var ended = false
+    fun ended(stopped: Boolean) { if (!ended) { ended = true; DlCtl.end(stopped); showDownloadRow() } }
+    val streamed: () -> String? = {
+        fmtF.writeText(fmt)
+        val sm = StreamModel(tmp, work, { src, o -> Custom.streamCmd(applicationInfo.nativeLibraryDir, src, o, fmt) }, stop, { Logs.add(it) }) { d, n -> if (n > 0) {
+            blocks = "$d / $n"
+            if (tmp.isFile) { runOnUiThread { bar.visibility = View.GONE; grid.visibility = View.VISIBLE; grid.set(d, n) }; status(tr(R.string.converting_s_block_d_of_d).format(name, d, n)) }
+            else say() } }
+        try {
+            val kind = sm.run({ gate, fresh -> LoraBrowse.download(h, tmp, stop, LoraBrowse.MODEL_MAX_MB, resume = true, gate = gate, fresh = fresh, progress = ::got) }) { off, len -> LoraBrowse.range(h, off, len) }
+            Custom.adopt(models.root, work, name, kind); ended(false); sm.wipe(); fmtF.delete(); kind
+        } catch (e: StreamModel.NotThisWay) { work.deleteRecursively(); fmtF.delete(); null }
+        catch (e: Throwable) {
+            val s = stop(); if (e is StreamModel.NoRoom) Logs.add("  stream: ${e.message}")
+            // a file the converter refuses is not kept; a stop or a line that failed is gone on with later
+            if (!s && e is IllegalStateException) { sm.wipe(); fmtF.delete() }
+            ended(s)
+            throw if (e is StreamModel.NoRoom) java.io.IOException(tr(R.string.not_enough_space_d_gb_needed).format(Custom.gbUp(e.need), e.free shr 30)) else if (s) InterruptedException() else e
+        }
+    }
+    modelJob(name, { if (!work.exists()) tmp.delete() }, h.defaults, streamed = streamed) {
+        blocks = ""
+        try {
+            val rest = (h.sizeMb.toLong() shl 20) - part.length() - tmp.length()
+            if (free() < rest.coerceAtLeast(0L) + out + (1L shl 30)) throw java.io.IOException(tr(R.string.not_enough_space_d_gb_needed).format(Custom.gbUp(rest.coerceAtLeast(0L) + out + (1L shl 30)), free() shr 30))
+            if (!tmp.isFile) LoraBrowse.download(h, tmp, stop, LoraBrowse.MODEL_MAX_MB, resume = true, progress = ::got)
+        } catch (e: Throwable) { ended(stop()); throw e }
+        ended(false)
         tmp.absolutePath
     }
 }
@@ -479,7 +534,7 @@ internal fun MainActivity.loraDownload(h: LoraBrowse.Hit, name: String) {
         try { LoraBrowse.download(h, tmp, { DlCtl.stop }, resume = true) { got, total -> val all = maxOf(total, h.sizeMb.toLong() shl 20)
             status(tr(R.string.lora_downloading, got shr 20, all shr 20)); loraBar(got.toFloat() / all.coerceAtLeast(1)) } }
         catch (e: Throwable) { DlCtl.end(DlCtl.stop); showDownloadRow(); throw e }
-        DlCtl.end(false); showDownloadRow() } }
+        LoraImport.beside = LoraBrowse.peftConfig(h); DlCtl.end(false); showDownloadRow() } }
 }
 
 /** the foot bar's line for a LoRA's download and conversion (they run outside a generation, which owns the line otherwise) */
@@ -532,7 +587,7 @@ internal fun MainActivity.importLora(name: String, page: String? = null, words: 
             AlertDialog.Builder(this).setMessage(tr(R.string.lora_needs_login))
                 .setPositiveButton(tr(R.string.open_the_page)) { _, _ -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } }
                 .setNegativeButton(tr(R.string.cancel), null).show() } }
-    } finally { LoraImport.progress = null; loraBar(null); tmp.delete(); runOnUiThread { loraLabel(); loraRefill?.invoke() } }
+    } finally { LoraImport.progress = null; LoraImport.beside = null; loraBar(null); tmp.delete(); runOnUiThread { loraLabel(); loraRefill?.invoke() } }
 }
 
 /** the models with fine-tunes to find online, the installed ones */

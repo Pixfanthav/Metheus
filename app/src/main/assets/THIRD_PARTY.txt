@@ -26,7 +26,10 @@ come with the app or that the app downloads. The models' own licenses and notice
    - Qwen3, Qwen3-VL, Qwen3.5 text encoders and the Qwen-Image VAE: Alibaba Cloud, Apache-2.0.
    - FLUX.2 [klein] 4B and the FLUX.2 autoencoder: Black Forest Labs, Apache-2.0. MOSS-Image: OpenMOSS Team, Apache-2.0. HaDeS-MOSS-Turbo: HaDeS
      (Devildonia), Apache-2.0, with the LICENSE and NOTICE it ships beside the weights.
+     SnapRef Moss v4 (https://huggingface.co/0ppxnhximxr/SnapRef-Moss-v4): ArcAnima, Apache-2.0.
    - Z-Image-Turbo: Tongyi-MAI (Alibaba), Apache-2.0. The FLUX.1 autoencoder (from FLUX.1 [schnell]): Black Forest Labs, Apache-2.0.
+   - Mage-Flow and its VAE: Copyright (c) 2026 Microsoft, MIT. Microsoft's README says of the Mage models:
+     "These models are released for research purposes only and are not intended for product or service deployment."
    - MobileSAM (https://github.com/ChaoningZhang/MobileSAM) in Qualcomm AI Hub's ONNX export: Apache-2.0.
    - EmbeddingGemma 2 (onnx-community int8 export): Google, Apache-2.0; use it according to the Gemma Prohibited Use Policy
      (https://ai.google.dev/gemma/prohibited_use_policy).

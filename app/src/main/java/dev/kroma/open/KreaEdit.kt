@@ -122,7 +122,14 @@ object KreaEdit {
     }
 
     /** the vision tower on the DSP (FP16 / 8s INT8), falling back to ONNX Runtime on the CPU */
-    fun vision(root: File, pics: List<Bitmap>, log: (String) -> Unit): List<Vis> {
+    fun vision(root: File, pics: List<Bitmap>, log: (String) -> Unit): List<Vis> = pics.map { b ->
+        // one picture at a time, so a reference that stays is not read again when another changes: rows, columns, then its two sets of values
+        val px = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        val a = EncKeep.of("picture's meaning", log, File(root, "krea/vis"), px, b.width, b.height) {
+            val v = see(root, listOf(b), log)[0]; FloatArray(2 + v.merged.size + v.ds.size).also { o -> o[0] = v.mh.toFloat(); o[1] = v.mw.toFloat(); v.merged.copyInto(o, 2); v.ds.copyInto(o, 2 + v.merged.size) } }
+        val mh = a[0].toInt(); val mw = a[1].toInt(); val n = mh * mw * 2560; Vis(a.copyOfRange(2, 2 + n), a.copyOfRange(2 + n, a.size), mh, mw)
+    }
+    private fun see(root: File, pics: List<Bitmap>, log: (String) -> Unit): List<Vis> {
         val t0 = System.currentTimeMillis()
         val visOnnx = File(root, "krea/vis/vis.onnx")
         if (visOnnx.isFile) {

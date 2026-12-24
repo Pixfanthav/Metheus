@@ -18,20 +18,22 @@ internal object DlCtl {
     @Volatile var cancel = false
     /** the partial file Cancel deletes */
     @Volatile var part: File? = null
+    /** what else Cancel deletes with it (a model converted while it comes down: its finished blocks) */
+    @Volatile var more: List<File> = emptyList()
     /** starts the paused download again */
     @Volatile var again: (() -> Unit)? = null
     /** what the stop that just ended the download should say, once; null when the download was not stopped from this row */
     @Volatile var note: Int? = null
 
-    fun begin(part: File, again: () -> Unit) { stop = false; cancel = false; note = null; this.part = part; this.again = again; state = RUNNING }
+    fun begin(part: File, again: () -> Unit) { stop = false; cancel = false; note = null; this.part = part; more = emptyList(); this.again = again; state = RUNNING }
 
     /** the download thread, after the download ended: [stopped] true when it ended by a stop (this row's or the Stop button's) */
     fun end(stopped: Boolean) {
-        if (stopped && cancel) { part?.let { File(it.path + ".src").delete(); it.delete() }; note = R.string.download_canceled; state = IDLE }
+        if (stopped && cancel) { part?.let { File(it.path + ".src").delete(); it.delete() }; more.forEach { it.deleteRecursively() }; note = R.string.download_canceled; state = IDLE }
         else if (stopped) { note = R.string.download_paused; state = PAUSED }
         else state = IDLE
         stop = false; cancel = false
-        if (state == IDLE) { part = null; again = null }
+        if (state == IDLE) { part = null; more = emptyList(); again = null }
     }
 
     /** the message for the stop that just happened, taken once */
@@ -71,5 +73,5 @@ internal fun MainActivity.showDownloadRow() = runOnUiThread {
     dlPause?.let { it.text = if (DlCtl.state == DlCtl.PAUSED) "\u25B6\uFE0E" else "\u275A\u275A"
         it.contentDescription = tr(if (DlCtl.state == DlCtl.PAUSED) R.string.resume_download else R.string.pause) }
     // the line's colour says the stage: a download blue, converting and drawing the accent (preparing stays the system's moving line)
-    if (barReady) bar.progressTintList = android.content.res.ColorStateList.valueOf(if (DlCtl.state == DlCtl.RUNNING) DL_BLUE else ACCENT)
+    if (barReady) bar.progressTintList = android.content.res.ColorStateList.valueOf(if (DlCtl.state == DlCtl.RUNNING) Look.download else ACCENT)
 }

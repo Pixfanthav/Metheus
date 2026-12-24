@@ -422,7 +422,7 @@
     <string name="info_seed_d" formatted="false">"Seed %d"</string>
     <string name="info_made_in_s" formatted="false">"Made in %s"</string>
     <string name="info_battery" formatted="false">"Battery %.1f → %.1f°C (%+.1f), average %.1f°C"</string>
-    <string name="translation_only_from">"Translation works from Korean, Japanese, Chinese and Russian into English. In other languages, write the prompt in English."</string>
+    <string name="translation_only_from">"Translation works from Korean, Japanese, Chinese, Russian, French, German and Spanish into English. In other languages, write the prompt in English."</string>
     <string name="opt_light">"Light mode"</string>
     <string name="trial_anima_first">"Trial support on this chip. Try Anima first: if Anima fails here, the other models will not work either."</string>
     <string name="info_finetune_s" formatted="false">"Fine-tune: %s"</string>
@@ -440,11 +440,11 @@
     <string name="crop_output">"Output %1$s×%2$s"</string>
     <string name="crop_hint">"Drag inside the frame to move it, a corner or an edge to size it."</string>
     <string name="crop_this">"Crop"</string>
+    <string name="crop_put_back">"Put the result back into the whole picture"</string>
     <string name="ext_ask_title">"Turn on extended mode?"</string>
     <string name="ext_ask_msg">"Extended mode adds the sampler, scheduler, CFG, shift and negative prompt, importing fine-tuned models (with an INT8 copy) and temperature readouts. The built-in models are distilled, so some values stay fixed for them; fine-tuned models take all of them. You can change this later in Settings."</string>
     <string name="ext_ask_on">"Turn on"</string>
     <string name="ext_ask_later">"Not now"</string>
-    <string name="tune_fixed_hint">"this model\'s defaults · tap for extended mode"</string>
     <string name="saved_to_file">"Saved to the file."</string>
     <string name="save_failed">"Could not save."</string>
     <string name="pictures_in_the_app">"Pictures kept in the app"</string>
@@ -500,4 +500,54 @@
     <string name="fixed_prompt">"Fixed prompt"</string>
     <string name="fixed_prompt_hint">"Always put before the prompt, for this model only"</string>
     <string name="negative_prompt">"Negative prompt"</string>
+    <string name="storage_unavailable">The phone\'s storage is not available right now. Close the app and open it again in a moment.</string>
+    <string name="album_to_gallery">"Save to gallery"</string>
+    <string name="album_to_gallery_n">"Save %d to gallery"</string>
+    <string name="ext_for_model">"%s is ready. Fine-tuned models are picked in extended mode, which is off. Turn it on?"</string>
+    <string name="accel_merged">"Speed-up already merged in"</string>
+    <string name="accel_merged_ask">"Does %s already have a speed-up LoRA (turbo, 4 or 8 steps) merged in? Its page usually says so. If yes, the app leaves its own turbo LoRA off; two at once spoil the colors. You can change this in the extended settings."</string>
+    <string name="accel_merged_name">"The file name suggests it does."</string>
+    <string name="accel_yes">"Yes"</string>
+    <string name="accel_no">"No"</string>
+    <string name="opt_auto_upscale">"Upscale ×2 after generating"</string>
+    <string name="scout_btn">"Try %d compositions first"</string>
+    <string name="scout_pick">"Pick a composition"</string>
+    <string name="scout_note">"Rough estimates after the first steps. Tap one to draw it in full."</string>
+    <string name="scout_more">"Others"</string>
+    <string name="scout_start">"Compositions cannot be tried with a start image."</string>
+    <string name="moss_needs_encoder">"MOSS-Image needs its image encoder (69 MB) to use a start image. Get it from the model list."</string>
+    <string name="scout_few_steps">"Needs at least 2 steps."</string>
+    <string name="undo">"Undo"</string>
+    <string name="redo">"Redo"</string>
+    <string name="theme">"Theme"</string>
+    <string name="theme_icon">"App icon"</string>
+    <string name="theme_accent">"Accent color"</string>
+    <string name="theme_icon_ask">"The app may close when its icon changes. If the icon disappears from the home screen, add it again from the app list."</string>
+    <string name="theme_icon_go">"Change"</string>
+    <string name="moss_ref_add">"+ Add a character reference"</string>
+    <string name="moss_ref_change">"Change the character reference"</string>
+    <string name="moss_ref_remove">"Remove"</string>
+    <string name="moss_ref_whole">"Whole picture is read"</string>
+    <string name="moss_ref_painted">"Only the painted part ✓"</string>
+    <string name="moss_ref_paint_hint">"Paint over the character. What is not painted is left out. Two fingers zoom in."</string>
+    <string name="moss_ref_strength">"Reference strength"</string>
+    <string name="moss_ref_storage">"Character reference (SnapRef)"</string>
+    <string name="moss_ref_about">"Put in one picture of a character and write only the scene in the prompt; the character and its drawing style come from the picture.\n\nThis needs SnapRef Moss v4 by ArcAnima (Apache 2.0, %1$d MB). Clothes and small details can change."</string>
+    <string name="moss_ref_reading">"Reading the reference picture… %1$d%%"</string>
+    <string name="moss_ref_converting">"Preparing the reference files… %1$d%%"</string>
+    <string name="moss_ref_ready">"The character reference is ready. Choose a picture."</string>
+    <string name="moss_ref_damaged">"the downloaded file is damaged, please download it again"</string>
+    <string name="moss_ref_no_room">"not enough storage for the reference: %1$s needed, %2$s free"</string>
+    <string name="tool_add">"Add"</string>
+    <string name="tool_remove">"Remove"</string>
+    <string name="tool_ref">"Reference"</string>
+    <string name="tool_info">"Info"</string>
+    <string name="tool_out_title">"Extend to which shape?"</string>
+    <string name="tool_what_edit">"What should change?"</string>
+    <string name="tool_what_add">"What should be added, and where?"</string>
+    <string name="tool_what_remove">"What should be removed?"</string>
+    <string name="tool_brush">"Paint it instead"</string>
+    <string name="tool_ready">"Everything is set. Check the prompt and tap Generate."</string>
+    <string name="need_files">"%1$s is not on this phone yet. Download it now (%2$s)?"</string>
+    <string name="edit_needs_picture">"Add the picture to change first (up to 3)."</string>
 </resources>

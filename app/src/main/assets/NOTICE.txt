@@ -53,6 +53,8 @@ were trained from MOSS-Image SFT (Apache License 2.0, OpenMOSS Team): the frozen
 source of its regression images. The training follows the DMD recipe published by akhaliq in akhaliq/MOSS-Image-SFT-4-steps (Apache
 License 2.0); no weights of that LoRA were used. Training code: tools/moss_dmd_train.py in
 https://github.com/Devildonia/HaDeS-MOSS-Suite (MIT)."
+Character reference (fetched from its makers' repository only when it is first used): SnapRef Moss v4 (0ppxnhximxr/SnapRef-Moss-v4) by
+ArcAnima, Apache License 2.0. The app rewrites the file on the phone into fp16 and the layout its engine reads.
 Text encoder: Qwen3.5-9B by Alibaba Cloud, Apache License 2.0.
 VAE: FLUX.2 autoencoder by Black Forest Labs, Apache License 2.0.
 
@@ -61,6 +63,13 @@ The files are a modified version of Z-Image-Turbo by Tongyi-MAI (Alibaba), Apach
 and rearranged into the layout the Metheus engine computes in. Not an official Tongyi-MAI product.
 Text encoder: Qwen3-4B by Alibaba Cloud, Apache License 2.0, stored in 8 bits. VAE: FLUX.1 autoencoder (from FLUX.1 [schnell]) by Black Forest Labs,
 Apache License 2.0.
+
+MODEL: Mage-Flow (Edit Turbo)
+The files are a modified version of Mage-Flow by Microsoft, MIT License, Copyright (c) 2026 Microsoft: the weights are stored in fp16 (or INT8)
+and rearranged into the layout the Metheus engine computes in, and its VAE is exported to ONNX. Not an official Microsoft product.
+Made from the files Comfy-Org publishes (https://huggingface.co/Comfy-Org/Mage-Flow, MIT); Microsoft no longer hosts the weights itself.
+Microsoft's README says of the Mage models: "These models are released for research purposes only and are not intended for product or service deployment."
+Text and picture encoder: Qwen3-VL-4B by Alibaba Cloud, Apache License 2.0, shared with Krea 2's editing.
 
 MODEL: YuE2 3B
 The weights of YuE2-3B and YuE2-Vae by M-A-P (https://huggingface.co/m-a-p/YuE2-3B) are licensed under CC BY-NC 4.0

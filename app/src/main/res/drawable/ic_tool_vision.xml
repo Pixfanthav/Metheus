@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kroma viewer tool icon (white, tinted by the view) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+  <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M2,12 C5,6.3 19,6.3 22,12 C19,17.7 5,17.7 2,12 Z"/>
+  <path android:fillColor="#FFFFFFFF" android:pathData="M9,12 A3,3 0 1 0 15,12 A3,3 0 1 0 9,12 Z"/>
+</vector>

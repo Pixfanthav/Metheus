@@ -36,7 +36,7 @@ object LocalApi {
     fun portOf(prefs: android.content.SharedPreferences) = prefs.getInt("api_port", PORT).takeIf { it in 1024..65535 } ?: PORT
 
     class Req(val prompt: String, val w: Int, val h: Int, val seed: Long?, val steps: Int = 0, val model: String = "",
-              val loras: List<Pair<String, Int>>? = null)
+              val loras: List<Pair<String, Int>>? = null, val fmt: String = "raw")
     /** One request's picture: [png] (the saved file, with its settings in it) or [err], when [latch] opens */
     class Task {
         @Volatile var png: ByteArray? = null; @Volatile var err: String? = null
@@ -163,6 +163,11 @@ object LocalApi {
         bm.recycle(); return o
     }
 
+    private fun jpeg(png: ByteArray): ByteArray? {
+        val bm = android.graphics.BitmapFactory.decodeByteArray(png, 0, png.size) ?: return null
+        return java.io.ByteArrayOutputStream().also { bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it); bm.recycle() }.toByteArray()
+    }
+
     private fun interrupt() { val a = act ?: return; if (a.running && a.apiTask != null) { a.stopRequested = true; Engine.abort(true) } }
 
     private fun parse(body: String): Req? = runCatching { JSONObject(body) }.getOrNull()?.let { o ->
@@ -175,7 +180,9 @@ object LocalApi {
             is String -> e.takeIf { it.isNotBlank() }?.let { it to 100 }
             is JSONObject -> e.optString("name").takeIf { it.isNotBlank() }?.let { it to e.optInt("pct", 100).coerceIn(-1000, 1000) }
             else -> null } } }
-        Req(p, w, h, o.optLong("seed", -1L).takeIf { it >= 0 }, o.optInt("steps", 0), o.optString("model").trim().lowercase(), l)
+        // "output_format": png or jpeg sends the picture encoded; left out (or anything else), bare RGB as "raw"
+        val f = when (o.optString("output_format").trim().lowercase()) { "png" -> "png"; "jpeg", "jpg" -> "jpeg"; else -> "raw" }
+        Req(p, w, h, o.optLong("seed", -1L).takeIf { it >= 0 }, o.optInt("steps", 0), o.optString("model").trim().lowercase(), l, f)
     }
 
     /** Starts the picture on the screen's thread; the task fails at once when it cannot start (busy, no model, the prompt refused) */
@@ -213,9 +220,10 @@ object LocalApi {
             if (i != last) { last = i; if (runCatching { a.stepsNow.let { n -> val s = (i + 1).coerceAtLeast(0)
                 event("progress", JSONObject().put("step", s).put("total_steps", n).put("percent", if (n > 0) s * 100 / n else 0)) } }.isFailure) { interrupt(); t.latch.await(); return } }
         }
-        val raw = t.png?.let { rgb(it) }
-        if (raw == null) event("error", JSONObject().put("message", t.err ?: "no picture"))
-        else event("complete", JSONObject().put("image", android.util.Base64.encodeToString(raw, android.util.Base64.NO_WRAP)).put("format", "rgb")
+        // the format names the clients know: "raw" is bare RGB (width x height x 3 bytes, no header); "rgb" was not understood by them
+        val bytes = t.png?.let { when (r.fmt) { "png" -> it; "jpeg" -> jpeg(it); else -> rgb(it) } }
+        if (bytes == null) event("error", JSONObject().put("message", t.err ?: "no picture"))
+        else event("complete", JSONObject().put("image", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)).put("format", r.fmt)
             .put("seed", t.seed).put("width", t.w).put("height", t.h).put("generation_time_ms", System.currentTimeMillis() - t.t0))
     }
 }

@@ -16,14 +16,25 @@ internal fun MainActivity.cropDialog(f: File) {
     val (ow, oh) = curSize(loraModel, idx)
     val shapes = listOf(0f, ow.toFloat() / oh, 1f)
     val (row, _) = chips(listOf(tr(R.string.crop_free), tr(R.string.crop_output, ow, oh), "1:1"), 0, quiet = true) { cv.ratio = shapes[it] }
-    val box = column(note(tr(R.string.crop_hint)), cv, row)
+    // the start picture only (img2img, or the one picture an edit reads): the result put back where the frame was cut
+    val isStart = f == imgStart()
+    val back = check(tr(R.string.crop_put_back), prefs.getBoolean("stitch_on", false)).takeIf { isStart }
+    val box = column(*listOfNotNull(note(tr(R.string.crop_hint)), cv, row, back).toTypedArray())
+    (cv.layoutParams as android.widget.LinearLayout.LayoutParams).weight = 1f          // a tall picture gives way to the rows under it
     val dlg = AlertDialog.Builder(this).setView(box)
         .setPositiveButton("OK") { _, _ ->
+            back?.let { prefs.edit().putBoolean("stitch_on", it.isChecked).apply() }
             if (!cv.whole) runCatching {
+                // the cut's place in the start picture's own pixels (it was read smaller when large)
+                val (l, t, w, h) = cv.rect(); val kx = o.outWidth.toFloat() / pic.width; val ky = o.outHeight.toFloat() / pic.height
+                val at = if (back?.isChecked == true) Stitch.begin(cacheDir, f, o.outWidth, o.outHeight,
+                    Math.round(l * kx), Math.round(t * ky), Math.round(w * kx), Math.round(h * ky)) else null
                 val c = cv.cropped(); f.outputStream().use { c.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-                if (f == imgStart()) imgMask().delete()      // a mask belongs to the picture it was painted on
-                Logs.add("picture cropped to ${c.width}x${c.height}")
+                if (at != null) Stitch.commit(cacheDir, f, at) else if (isStart) Stitch.forget(cacheDir)
+                if (isStart) imgMask().delete()      // a mask belongs to the picture it was painted on
+                Logs.add("picture cropped to ${c.width}x${c.height}" + if (at != null) ", put back at ${at.l},${at.t} ${at.w}x${at.h}" else "")
             }.onFailure { Logs.add("crop: ${it.message}") }
+            else if (back?.isChecked == false) Stitch.forget(cacheDir)
             pic.recycle(); route() }
         .setNegativeButton(tr(R.string.cancel)) { _, _ -> pic.recycle() }.show()
     dlg.window?.setBackgroundDrawable(round(CARD, 20))

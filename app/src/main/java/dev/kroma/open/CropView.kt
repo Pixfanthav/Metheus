@@ -44,7 +44,8 @@ class CropView(ctx: Context, private val pic: Bitmap) : View(ctx) {
 
     override fun onMeasure(w: Int, h: Int) {
         val width = MeasureSpec.getSize(w)
-        setMeasuredDimension(width, minOf((width.toFloat() * pic.height / pic.width).toInt(), (resources.displayMetrics.heightPixels * 0.6f).toInt()))
+        setMeasuredDimension(width, minOf((width.toFloat() * pic.height / pic.width).toInt(), (resources.displayMetrics.heightPixels * 0.6f).toInt(),
+            if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else MeasureSpec.getSize(h)))       // the dialog gives it what the rows below leave
     }
     override fun onDraw(c: Canvas) {
         val k = minOf(width.toFloat() / pic.width, height.toFloat() / pic.height)
@@ -102,10 +103,12 @@ class CropView(ctx: Context, private val pic: Bitmap) : View(ctx) {
     }
 
     /** the picture cut to the frame */
-    fun cropped(): Bitmap {
+    fun cropped(): Bitmap { val (l, t, w, h) = rect(); return Bitmap.createBitmap(pic, l, t, w, h) }
+    /** the frame in the picture's pixels: left, top, width, height */
+    fun rect(): IntArray {
         val l = box.left.toInt().coerceIn(0, pic.width - 1); val t = box.top.toInt().coerceIn(0, pic.height - 1)
         val w = box.width().toInt().coerceIn(1, pic.width - l); val h = box.height().toInt().coerceIn(1, pic.height - t)
-        return Bitmap.createBitmap(pic, l, t, w, h)
+        return intArrayOf(l, t, w, h)
     }
     val whole get() = box.left <= 0.5f && box.top <= 0.5f && box.right >= pic.width - 0.5f && box.bottom >= pic.height - 0.5f
 }

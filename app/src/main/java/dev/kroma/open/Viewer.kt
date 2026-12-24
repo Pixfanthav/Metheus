@@ -19,8 +19,16 @@ import android.widget.TextView
 
 /* The result picture on the whole screen: two fingers to enlarge, one to move, a double tap to switch between the fit and 3x. */
 
-/** [onSwipe] (-1 / +1) is called for a sideways flick while the picture is at its fitted size. */
+/**
+ * [onSwipe] (-1 / +1) is called for a sideways flick while the picture is at its fitted size. At that size a sideways drag moves the
+ * picture with the finger, the next or previous one ([peek], when the holder has it ready) coming in beside it; let go, it goes on
+ * to that one past a third of the width or with a quick enough flick, else it springs back. Up and down still flick without following.
+ */
 internal class ZoomView(ctx: Context, private val onSwipe: (Int) -> Unit) : View(ctx) {
+    /** the picture before (-1) or after (+1) this one, to draw beside it while dragged; null: none there, or not read yet */
+    var peek: ((Int) -> Bitmap?)? = null
+    /** whether there is a picture that way at all (the edges hold back the drag) */
+    var has: ((Int) -> Boolean)? = null
     private var bmp: Bitmap? = null
     private val m = Matrix()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -32,8 +40,30 @@ internal class ZoomView(ctx: Context, private val onSwipe: (Int) -> Unit) : View
     /** true while enlarged past the fitted size (the panel steps aside then) */
     var onZoomed: ((Boolean) -> Unit)? = null
     private var zoomed = false
+    private var slide = 0f; private var sliding = false; private var settled = false
+    private var anim: android.animation.ValueAnimator? = null
 
-    fun show(b: Bitmap) { bmp = b; reset(); invalidate() }
+    fun show(b: Bitmap) { anim?.cancel(); slide = 0f; sliding = false; bmp = b; reset(); invalidate() }
+
+    /** the drag let go: on to the picture that way ([dir] -1 / +1) or back (0) */
+    private fun settle(dir: Int) {
+        settled = true; sliding = false
+        if (dir != 0 && has?.invoke(dir) == false) return settle(0)
+        val to = -dir * width.toFloat()
+        anim?.cancel()
+        anim = android.animation.ValueAnimator.ofFloat(slide, to).apply {
+            duration = (120 + 160 * Math.abs(to - slide) / maxOf(1, width)).toLong()
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { slide = it.animatedValue as Float; invalidate() }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (anim !== a) return
+                    anim = null
+                    // the neighbour drawn already: it stays on screen while the holder reads the picture itself
+                    if (dir != 0) { peek?.invoke(dir)?.let { bmp = it; reset() }; slide = 0f; invalidate(); onSwipe(dir) }
+                } })
+            start() }
+    }
 
     private fun reset() {
         val b = bmp ?: return
@@ -67,12 +97,25 @@ internal class ZoomView(ctx: Context, private val onSwipe: (Int) -> Unit) : View
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean { onTap?.invoke(); return true }
         override fun onDoubleTap(e: MotionEvent): Boolean { zoomTo(if (scale > fit * 1.05f) fit else fit * 3, e.x, e.y); return true }
         override fun onScroll(a: MotionEvent?, b: MotionEvent, sx: Float, sy: Float): Boolean {
-            if (!pinch.isInProgress) { dx -= sx; dy -= sy; clamp(); invalidate() }
+            if (pinch.isInProgress) return true
+            // at the fitted size a drag that is more sideways than up and down moves the picture (and its neighbour) with the finger
+            if (scale <= fit * 1.05f && a != null && (sliding || Math.abs(b.x - a.x) > Math.abs(b.y - a.y))) {
+                sliding = true; anim?.cancel()
+                val d = -sx
+                // past an edge (no picture there) the drag only gives a little
+                slide += if (has?.invoke(if (slide + d < 0) 1 else -1) == true) d else d * 0.3f
+                invalidate(); return true
+            }
+            dx -= sx; dy -= sy; clamp(); invalidate()
             return true
         }
         override fun onFling(a: MotionEvent?, b: MotionEvent, vx: Float, vy: Float): Boolean {
             if (a == null || scale > fit * 1.05f || pinch.isInProgress) return true
             val mx = b.x - a.x; val my = b.y - a.y
+            // the drag following the finger: a quick flick its way goes on, a flick back returns
+            if (sliding) { val fast = Math.abs(vx) > 1200 * resources.displayMetrics.density
+                settle(when { fast && vx < 0 && slide < 0 -> 1; fast && vx > 0 && slide > 0 -> -1; Math.abs(slide) > width / 3f -> if (slide < 0) 1 else -1; else -> 0 })
+                return true }
             // sideways or up and down, the same: towards the left or the top is the next picture
             if (Math.abs(mx) > width / 6 && Math.abs(mx) > Math.abs(my)) onSwipe(if (mx < 0) 1 else -1)
             else if (Math.abs(my) > height / 8 && Math.abs(my) > Math.abs(mx)) onSwipe(if (my < 0) 1 else -1)
@@ -81,15 +124,52 @@ internal class ZoomView(ctx: Context, private val onSwipe: (Int) -> Unit) : View
     })
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(e: MotionEvent): Boolean { pinch.onTouchEvent(e); taps.onTouchEvent(e); return true }
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) settled = false
+        pinch.onTouchEvent(e); taps.onTouchEvent(e)
+        // let go without a flick (onFling not called): by how far it was dragged
+        if ((e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) && sliding && !settled)
+            settle(if (e.actionMasked == MotionEvent.ACTION_UP && Math.abs(slide) > width / 3f) (if (slide < 0) 1 else -1) else 0)
+        // a second finger mid-drag: back to the picture, then the pinch
+        if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && (sliding || anim != null)) { val a = anim; anim = null; a?.cancel(); slide = 0f; sliding = false; settled = true; invalidate() }   // a pinch: the slide snaps back, no glide under the zoom
+        return true
+    }
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { reset() }
     override fun onDraw(c: Canvas) {
         val b = bmp ?: return
-        m.setScale(scale, scale); m.postTranslate(dx, dy)
+        m.setScale(scale, scale); m.postTranslate(dx + slide, dy)
         c.drawBitmap(b, m, paint)
+        if (slide == 0f) return
+        // the neighbour coming in, fitted and centred in its own screen beside this one
+        val dir = if (slide < 0) 1 else -1
+        val n = peek?.invoke(dir) ?: return
+        val f = minOf(width.toFloat() / n.width, height.toFloat() / n.height)
+        m.setScale(f, f); m.postTranslate((width - n.width * f) / 2 + slide + dir * width, (height - n.height * f) / 2)
+        c.drawBitmap(n, m, paint)
     }
 
     private companion object { const val MAX_ZOOM = 12f }
+}
+
+/**
+ * A picture with its information under it, in a band of a fixed height: the text's length changes from picture to picture, and a
+ * band as tall as its text made the picture jump on every page turned. Text longer than the band goes over the picture's foot.
+ */
+@android.annotation.SuppressLint("ViewConstructor")
+internal class InfoPane(ctx: Context, private val zoom: View, private val info: TextView) : FrameLayout(ctx) {
+    private val band = info.lineHeight * LINES + info.paddingTop + info.paddingBottom
+    var folded = false; private set
+    init {
+        info.minHeight = band; info.setBackgroundColor(Color.argb(150, 0, 0, 0))
+        addView(zoom, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply { bottomMargin = band })
+        addView(info, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+    }
+    /** folded away, the picture gets the band's room too */
+    fun fold(f: Boolean) {
+        folded = f; info.visibility = if (f) View.GONE else View.VISIBLE
+        zoom.layoutParams = (zoom.layoutParams as LayoutParams).apply { bottomMargin = if (f) 0 else band }
+    }
+    private companion object { const val LINES = 6 }     // place, model, size and steps, seed, time, battery
 }
 
 /**
@@ -130,7 +210,8 @@ internal fun pictureInfo(meta: String?): String {
 
 /**
  * The picture on screen, full size. It shows only what the main screen shows unblurred ([MainActivity.lastBitmap] is null for a
- * blurred or discarded one). The buttons: take this picture's settings back to the screen, share it, close.
+ * blurred or discarded one). A row of tools (Tools.kt) and the buttons: take this picture's
+ * settings back to the screen, share it, close.
  */
 internal fun MainActivity.openViewer() {
     val first = lastBitmap ?: return
@@ -139,28 +220,44 @@ internal fun MainActivity.openViewer() {
     lateinit var use: View
     lateinit var shareBtn: View
     lateinit var delBtn: View
-    // the information panel: a band of its own between the picture and the buttons, never over the picture (the picture fits
-    // the space left, which costs a square picture nothing on a tall screen). A tap folds it away and gives the picture the room
+    lateinit var toolsSync: () -> Unit
+    // the information panel: a band between the picture and the buttons (InfoPane). A tap folds it away and gives the picture the room
     var infoWanted = true
     val info = TextView(this).apply {
         setTextColor(Color.argb(230, 255, 255, 255)); textSize = 12.5f; setLineSpacing(0f, 1.15f); setPadding(px(14), px(6), px(14), px(2))
     }
     fun sync() {
-        use.visibility = if (lastMeta != null && !running) View.VISIBLE else View.GONE; shareBtn.isEnabled = lastFile != null && !running; delBtn.isEnabled = shareBtn.isEnabled
+        use.visibility = if (lastMeta != null && !running) View.VISIBLE else View.GONE; shareBtn.isEnabled = lastFile != null && !running; delBtn.isEnabled = shareBtn.isEnabled; toolsSync()
         // where in this session's pictures it is, when there is more than one to page through
         info.text = (if (shots.size > 1) "${shotAt + 1} / ${shots.size}\n" else "") + pictureInfo(lastMeta)
     }
+    // this session's pictures on either side, read ahead for a drag to show them coming in
+    val near = HashMap<Int, Bitmap>(); var closed = false
+    fun readAhead() { val at = shotAt; near.keys.retainAll { Math.abs(it - at) <= 1 }; val had = HashSet(near.keys)   // the map: the screen thread's alone
+        val want = intArrayOf(at + 1, at - 1).filter { it in shots.indices && it !in had }.map { it to shots[it].first }
+        val side = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        if (want.isNotEmpty()) Thread { for ((j, f) in want) { if (closed) break
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }; android.graphics.BitmapFactory.decodeFile(f.absolutePath, o)
+            var k = 1; while (maxOf(o.outWidth, o.outHeight) / (k * 2) >= side) k *= 2
+            android.graphics.BitmapFactory.decodeFile(f.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = k })?.let { b ->
+                runOnUiThread { if (!closed && Math.abs(shotAt - j) <= 1) near[j] = b } } } }.start() }
     zoom = ZoomView(this) { step ->
         val before = lastBitmap
         showShot(shotAt + step)
         val now = lastBitmap
-        if (now != null && now !== before) { zoom.show(now); sync() }
+        if (now != null && now !== before) { zoom.show(now); sync(); readAhead() }
     }
+    zoom.has = { d -> shotAt + d in shots.indices }
+    zoom.peek = { d -> near[shotAt + d] }
+    readAhead()
     use = primary(tr(R.string.use_these_settings)) { lastMeta?.let { dlg.dismiss(); applyPictureMeta(it) } }
     shareBtn = button(tr(R.string.share)) { shareLast() }
     // the same delete as the foot bar's (asked first unless "don't ask again"); the picture before it comes up, or the viewer closes
     delBtn = button(tr(R.string.delete)) { trashShown { lastBitmap?.let { zoom.show(it); sync() } ?: dlg.dismiss() } }
-    zoom.onTap = { infoWanted = !infoWanted; info.visibility = if (infoWanted) View.VISIBLE else View.GONE }
+    val pane = InfoPane(this, zoom, info)
+    val foldInfo = { infoWanted = !infoWanted; pane.fold(!infoWanted) }
+    zoom.onTap = foldInfo
+    val (tools, toolsOn) = viewerTools({ dlg.dismiss() }, foldInfo); toolsSync = toolsOn
     // enlarged: the panel steps aside (it comes back as it was when the picture is fitted again)
     zoom.onZoomed = { z -> info.visibility = if (infoWanted && !z) View.VISIBLE else View.GONE }
     val bar = LinearLayout(this).apply {
@@ -171,11 +268,12 @@ internal fun MainActivity.openViewer() {
     }
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK); fitsSystemWindows = true
-        addView(FrameLayout(this@openViewer).apply { addView(zoom) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(info)
+        addView(pane, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(tools)
         addView(bar)
     }
     dlg.setContentView(root)
     zoom.show(first); sync()
+    dlg.setOnDismissListener { closed = true; near.clear() }
     dlg.show()
 }

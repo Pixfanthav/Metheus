@@ -418,7 +418,7 @@
     <string name="info_seed_d" formatted="false">"种子 %d"</string>
     <string name="info_made_in_s" formatted="false">"生成用时 %s"</string>
     <string name="info_battery" formatted="false">"电池 %.1f → %.1f°C (%+.1f)，平均 %.1f°C"</string>
-    <string name="translation_only_from">"翻译仅支持韩语、日语、中文和俄语译为英语。其他语言请用英语书写提示词。"</string>
+    <string name="translation_only_from">"翻译支持韩语、日语、中文、俄语、法语、德语和西班牙语译为英语。其他语言请用英语书写提示词。"</string>
     <string name="opt_light">"浅色模式"</string>
     <string name="trial_anima_first">"此芯片为试验性支持。请先试用 Anima：如果 Anima 无法运行，其他模型也无法运行。"</string>
     <string name="info_finetune_s" formatted="false">"微调模型：%s"</string>
@@ -436,11 +436,11 @@
     <string name="crop_output">"输出 %1$s×%2$s"</string>
     <string name="crop_hint">"拖动框内可移动，拖动角或边可调整大小。"</string>
     <string name="crop_this">"裁剪"</string>
+    <string name="crop_put_back">"把结果放回整张原图"</string>
     <string name="ext_ask_title">"要开启扩展模式吗？"</string>
     <string name="ext_ask_msg">"开启扩展模式后可以使用采样器、调度器、CFG、shift 和负面提示词，导入微调模型（含 INT8 副本）和温度显示。内置模型是蒸馏模型，部分数值是固定的；微调模型则全部可调。之后可以在设置中更改。"</string>
     <string name="ext_ask_on">"开启"</string>
     <string name="ext_ask_later">"以后再说"</string>
-    <string name="tune_fixed_hint">"此模型的默认值 · 点按开启扩展模式"</string>
     <string name="saved_to_file">"已保存到文件。"</string>
     <string name="save_failed">"无法保存。"</string>
     <string name="pictures_in_the_app">"保存在应用内的图片"</string>
@@ -496,4 +496,54 @@
     <string name="fixed_prompt">"固定提示词"</string>
     <string name="fixed_prompt_hint">"仅对此模型，始终加在提示词前面"</string>
     <string name="negative_prompt">"负面提示词"</string>
+    <string name="storage_unavailable">暂时无法访问手机存储。请关闭应用，稍后再打开。</string>
+    <string name="album_to_gallery">"保存到相册"</string>
+    <string name="album_to_gallery_n">"%d 张保存到相册"</string>
+    <string name="ext_for_model">"%s 已就绪。微调模型需要在扩展模式中选择，目前扩展模式已关闭。要打开吗？"</string>
+    <string name="accel_merged">"已内置加速"</string>
+    <string name="accel_merged_ask">"%s 是否已合并加速 LoRA（Turbo、4 步或 8 步）？模型页面通常会注明。如果已合并，应用不会再叠加自带的 Turbo LoRA，重复叠加会使颜色失真。之后可在扩展设置中更改。"</string>
+    <string name="accel_merged_name">"从文件名看，应该已合并。"</string>
+    <string name="accel_yes">"是"</string>
+    <string name="accel_no">"否"</string>
+    <string name="opt_auto_upscale">"生成后自动放大 ×2"</string>
+    <string name="scout_btn">"先看 %d 个构图"</string>
+    <string name="scout_pick">"选择构图"</string>
+    <string name="scout_note">"只画了前几步的大致效果。点按即可完整绘制。"</string>
+    <string name="scout_more">"换一批"</string>
+    <string name="scout_start">"使用起始图像时无法预览构图。"</string>
+    <string name="moss_needs_encoder">"MOSS-Image 使用起始图像需要图像编码器（69 MB），可在模型列表中下载。"</string>
+    <string name="scout_few_steps">"至少需要 2 步。"</string>
+    <string name="undo">"撤销"</string>
+    <string name="redo">"重做"</string>
+    <string name="theme">"主题"</string>
+    <string name="theme_icon">"应用图标"</string>
+    <string name="theme_accent">"强调色"</string>
+    <string name="theme_icon_ask">"更换图标时应用可能会关闭。如果图标从主屏幕消失，请从应用列表重新添加。"</string>
+    <string name="theme_icon_go">"更换"</string>
+    <string name="moss_ref_add">"+ 添加角色参考图"</string>
+    <string name="moss_ref_change">"更换角色参考图"</string>
+    <string name="moss_ref_remove">"移除"</string>
+    <string name="moss_ref_whole">"参考整张图片"</string>
+    <string name="moss_ref_painted">"只参考涂抹部分 ✓"</string>
+    <string name="moss_ref_paint_hint">"请涂抹角色。未涂抹的部分不会被参考。可用两指放大。"</string>
+    <string name="moss_ref_strength">"参考强度"</string>
+    <string name="moss_ref_storage">"角色参考 (SnapRef)"</string>
+    <string name="moss_ref_about">"放入一张角色图片，提示词只写场景即可。角色和画风取自图片。\n\n需要 ArcAnima 的 SnapRef Moss v4(Apache 2.0，%1$d MB)。服装和细节可能会变化。"</string>
+    <string name="moss_ref_reading">"正在读取参考图… %1$d%%"</string>
+    <string name="moss_ref_converting">"正在准备参考文件… %1$d%%"</string>
+    <string name="moss_ref_ready">"角色参考已可用，请选择图片。"</string>
+    <string name="moss_ref_damaged">"下载的文件已损坏，请重新下载。"</string>
+    <string name="moss_ref_no_room">"参考所需存储空间不足：需要 %1$s，剩余 %2$s"</string>
+    <string name="tool_add">"添加"</string>
+    <string name="tool_remove">"移除"</string>
+    <string name="tool_ref">"参考"</string>
+    <string name="tool_info">"信息"</string>
+    <string name="tool_out_title">"扩展到哪种比例?"</string>
+    <string name="tool_what_edit">"要改什么?"</string>
+    <string name="tool_what_add">"要在哪里添加什么?"</string>
+    <string name="tool_what_remove">"要移除什么?"</string>
+    <string name="tool_brush">"改用涂抹"</string>
+    <string name="tool_ready">"已准备好。请检查提示词，然后点“生成”。"</string>
+    <string name="need_files">"此手机上还没有 %1$s。现在下载吗？（%2$s）"</string>
+    <string name="edit_needs_picture">"请先添加要修改的图片（最多 3 张）。"</string>
 </resources>

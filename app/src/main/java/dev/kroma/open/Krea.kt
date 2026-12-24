@@ -52,8 +52,8 @@ class KreaGen(
     private val L = if (NI <= budget) T + budget else MossGen.rows(T + NI)
     private val D = 6144
     // Text is not tied to the T text rows: every row is fed its own RoPE and key mask, and text sits at position 0 like a spare image
-    // slot does, so the image rows this picture's shape leaves unused can carry more text (none at 1:1, 144 at 2:3).
-    private val TT = textRows(T, budget, W, H)      // text rows this run can use
+    // slot does, so the text past T goes after the picture's rows: into the rows this picture's shape leaves unused, and past them
+    // into rows added for it (generate: as many as the chip takes, [textCap])
 
     /** After generate(): the last step's denoised estimate, and how many steps completed. */
     var lastX0: FloatArray? = null; private set
@@ -90,20 +90,22 @@ class KreaGen(
         if (pre[te + 1] == 872 && pre[te + 2] == 198) te += 3
         // too long: the prompt is cut, never the template's end -- a text left without it broke the picture (colours)
         // an edit's rows are sized to its text (the pictures' rows are part of it), so only a very long prompt is cut
-        val cap = if (vis != null) EDIT_BODY else TT - (pre.size - te) - suf.size; val whole = pre.size - te + body.size + suf.size
-        if (vis == null && whole > TT) log(tr(dev.kroma.open.R.string.prompt_too_long_only_the, TT, whole))
+        // a picture's rows grow with its text (the text past T in rows after the picture's): no length of its own, only what the
+        // chip's attention takes beside this picture ([textCap]); an edit's rows hold the references too, so its text stays at [EDIT_BODY]
+        val cap = if (vis != null) EDIT_BODY else textCap(W, H)
+        if (body.size > cap) log(tr(dev.kroma.open.R.string.prompt_too_long_only_the, cap, body.size))
         val cut = body.copyOf(minOf(body.size, cap))
         // the encoder on the DSP (the converted encoder's folder)
-        val dsp = Engine.openKte(File(kdir, "kte")) ?: error("the text encoder could not open krea/kte")
+        fun dsp() = Engine.openKte(File(kdir, "kte")) ?: error("the text encoder could not open krea/kte")
         status(tr(dev.kroma.open.R.string.preparing))
         val ids: IntArray; val all: FloatArray
-        if (vis == null) { ids = pre + cut + suf; all = dsp.use { it.encode(File(kdir, "embed.f16"), ids) } }
+        if (vis == null) { ids = pre + cut + suf; all = EncKeep.of("text", log, "krea", File(kdir, "kte"), File(kdir, "embed.f16"), ids) { dsp().use { it.encode(File(kdir, "embed.f16"), ids) } } }
         else {
             val (gi, pos) = KreaEdit.idsAndPos(pre, cut, suf, vis); ids = gi
             val nv = vis.sumOf { it.m }; val v = FloatArray(nv * hid); val ds = FloatArray(3 * nv * hid); var at = 0
             for (x in vis) { System.arraycopy(x.merged, 0, v, at * hid, x.m * hid)
                 for (l in 0 until 3) System.arraycopy(x.ds, l * x.m * hid, ds, (l * nv + at) * hid, x.m * hid); at += x.m }
-            all = dsp.use { it.encodeGrounded(File(kdir, "embed.f16"), ids, v, pos, ds) }
+            all = dsp().use { it.encodeGrounded(File(kdir, "embed.f16"), ids, v, pos, ds) }
         }
         val n = ids.size
         val S = n - te
@@ -206,7 +208,10 @@ class KreaGen(
         val TR = if (edit) (S + 31) / 32 * 32 else T
         val refLat = refs.map { b -> val (rw, rh) = KreaEdit.refSize(b, refs.size); Triple(KreaGen.encode(root, b, rw, rh), rw, rh) }
         val NRs = refLat.map { (_, rw, rh) -> (rw / 16) * (rh / 16) }; val NRS = NRs.sum()
-        val Lr = if (edit) MossGen.rows(TR + NI + NRS) else L
+        // the text past T sits after the picture's rows, in the spare rows the bundle's size leaves, else in rows added for it
+        val extra = if (edit) 0 else maxOf(0, S - T)
+        val Lr = if (edit) MossGen.rows(TR + NI + NRS) else maxOf(L, MossGen.rows(T + NI + extra))
+        if (!edit && Lr > L) log("  long prompt: rows $L -> $Lr")
         val split = TR + NI
         if (edit) { require(split % 2 == 0) { "edit: odd split $split" }; log("  edit: ${refs.size} reference(s) ${refLat.joinToString { "${it.second}x${it.third}" }}, rows text $TR + picture $NI + references $NRS -> $Lr") }
         // tmlp/tproj only ever see sigma: with the model's own schedule their outputs come precomputed per step count; another
@@ -235,7 +240,6 @@ class KreaGen(
         require(TR + NI + NRS <= Lr)
         // key mask: text padding and the spare image slots never get attention -- except the first `extra` spare
         // slots, which hold the text rows beyond T (an edit's text rows hold all of it)
-        val extra = if (edit) 0 else maxOf(0, S - T)
         require(TR + NI + NRS + extra <= Lr)
         val rng = java.util.Random(seed)
         val LAT = 16 * LH * LW
@@ -303,14 +307,14 @@ class KreaGen(
             val prof = Engine.OpProf()
             /** the engine's velocity for this step's patches with another text (the negative prompt) */
             fun velocityWith(p: FloatArray, tx: FloatArray, sx: Int, i: Int): FloatArray {
-                val ex = maxOf(0, sx - T); require(T + NI + ex <= L)
+                val ex = minOf(maxOf(0, sx - T), Lr - T - NI)     // a negative longer than the prompt: cut to the rows there are
                 seq.clear(); seq.put(tx, 0, T * D)
                 t(p, 1, NI.toLong(), 64).use { pt -> first.run(mapOf("p" to pt)).use { r -> seq.put((r[0] as OnnxTensor).floatBuffer) } }
                 if (ex > 0) seq.put(tx, T * D, ex * D)
-                val pad = FloatArray((L - T - NI - ex) * D); if (pad.isNotEmpty()) seq.put(pad)
+                val pad = FloatArray((Lr - T - NI - ex) * D); if (pad.isNotEmpty()) seq.put(pad)
                 tvecBuf.clear(); tvecBuf.put(tvecAll, i * 36864, 36864)
                 Engine.withProgress({ keng.progress() }, 28, { b -> onUnit?.invoke(i, 28 + b, 56) }) {
-                    keng.step(seq, tvecBuf, cosBuf, sinBuf, minOf(sx, T), T, T + NI + ex, L) }
+                    keng.step(seq, tvecBuf, cosBuf, sinBuf, minOf(sx, T), T, T + NI + ex, Lr) }
                 onUnit?.invoke(i, 56, 56)
                 seq.position(T * D); val iv = seq.slice().apply { limit(NI * D) }; seq.rewind()
                 return OnnxTensor.createTensor(env, iv, longArrayOf(1, NI.toLong(), D.toLong())).use { xi ->
@@ -336,7 +340,7 @@ class KreaGen(
                 val te0 = System.currentTimeMillis()
                 Engine.withProgress({ keng.progress() }, 28, { b -> onUnit?.invoke(i, b, nu) }) {     // the bar moves with every block
                     if (edit) keng.stepEdit(seq, tvecBuf, tvec0Buf!!, cosBuf, sinBuf, split, S, TR, TR + NI + NRS, Lr)
-                    else keng.step(seq, tvecBuf, cosBuf, sinBuf, minOf(S, T), T, T + NI + extra, L) }
+                    else keng.step(seq, tvecBuf, cosBuf, sinBuf, minOf(S, T), T, T + NI + extra, Lr) }
                 prof.add()
                 val tExec = System.currentTimeMillis() - te0
                 onUnit?.invoke(i, 28, nu)
@@ -392,8 +396,14 @@ class KreaGen(
     }
 
     companion object {
-        /** an edit's prompt is cut past this many tokens (its rows grow with it) */
+        /** an edit's prompt is cut past this many tokens (its rows grow with it, beside the references') */
         private const val EDIT_BODY = 400
+        /** the rows one engine run can hold: the attention's bound in the VTCM (4 MB: about 8,800 rows, INT8), twice that with 8 MB */
+        // 8704: a 4 MB VTCM's 8-bit attention at head size 128 (8768 fails); the larger ones stop at the same, as 17600 would
+        // pass the DSP's 3.3 GB (scratch, rows and two blocks' weights: 3.7 GB)
+        fun rowCap() = 8704
+        /** the prompt's tokens a picture of W x H leaves room for (its rows, the 123 text rows and the template's 34 + 5 taken off) */
+        fun textCap(W: Int, H: Int) = maxOf(64, rowCap() - (W / 16) * (H / 16) - 162)
         // Wan 2.1 latent format (the qwen_image VAE)
         private val MEAN = floatArrayOf(-0.7571f,-0.7089f,-0.9113f,0.1075f,-0.1745f,0.9653f,-0.1517f,1.5508f,
             0.4134f,-0.0715f,0.5517f,-0.3632f,-0.1922f,-0.9497f,0.2503f,-0.2921f)
@@ -418,8 +428,6 @@ class KreaGen(
             return Bitmap.createScaledBitmap(Bitmap.createBitmap(px, lw, lh, Bitmap.Config.ARGB_8888), lw * 8, lh * 8, true)
         }
 
-        /** Text rows a picture of this size can use: the T text rows plus its unused image rows, as far as the text encoder reaches (its length minus the 34-token template prefix). */
-        fun textRows(T: Int, budget: Int, W: Int, H: Int) = (T + budget - (W / 16) * (H / 16)).coerceAtLeast(T)
 
         /** whether img2img can run at this size: the encoder is one fixed-size NPU graph per size */
         fun canEncode(root: File, W: Int, H: Int) = W % 8 == 0 && H % 8 == 0 && maxOf(W, H) <= Engine.VDEC_WHOLE && File(root, "onnx/qvae/venc.w").isFile
@@ -434,6 +442,7 @@ class KreaGen(
             val sc = Bitmap.createScaledBitmap(src, sw, sh, true)
             val px = IntArray(W * H).also { sc.getPixels(it, 0, W, (sw - W) / 2, (sh - H) / 2, W, H) }
             if (sc !== src) sc.recycle()
+            return EncKeep.of("picture", { Logs.add(it) }, "qvae", File(root, "onnx/qvae/venc.w"), File(root, "onnx/qvae/venc.prm"), px, W, H) {
             val img = FloatArray(3 * W * H)
             for (i in 0 until W * H) { val p = px[i]
                 img[i] = ((p shr 16) and 255) / 127.5f - 1; img[W * H + i] = ((p shr 8) and 255) / 127.5f - 1; img[2 * W * H + i] = (p and 255) / 127.5f - 1 }
@@ -442,7 +451,7 @@ class KreaGen(
             val n = (H / 8) * (W / 8)
             for (c in 0 until 16) for (p in 0 until n) { val i = c * n + p; z[i] = (z[i] - MEAN[c]) / STD[c] }
             Logs.add("vae encode on the DSP ${System.currentTimeMillis() - t0}ms")
-            return z
+            z }
         }
 
         /**

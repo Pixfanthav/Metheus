@@ -59,7 +59,7 @@ class AnimaGen(
      */
     private fun encodeCached(prompt: String, qtok: QwenTok): FloatArray {
         val te = File(adir, "te/qwen3_te.onnx"); val dir = File(adir, "ctx_cache")
-        val key = java.security.MessageDigest.getInstance("SHA-256").digest("$prompt|${te.length()}|${te.lastModified()}".toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+        val key = java.security.MessageDigest.getInstance("SHA-256").digest("$prompt|${te.length()}|${te.lastModified()}|${EncKeep.mark(File(adir, "kte"))}|${EncKeep.mark(File(adir, "llm_adapter.onnx"))}|${EncKeep.stamp}".toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
         val f = File(dir, "$key.f32")
         if (f.length() == CTX * 1024 * 4L) runCatching {
             val a = FloatArray(CTX * 1024); ByteBuffer.wrap(f.readBytes()).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(a)
@@ -67,7 +67,8 @@ class AnimaGen(
         }
         val a = encode(prompt, qtok)
         runCatching {
-            dir.mkdirs(); val bb = ByteBuffer.allocate(a.size * 4).order(ByteOrder.LITTLE_ENDIAN); bb.asFloatBuffer().put(a); f.writeBytes(bb.array())
+            if (!a.all { it.isFinite() }) return a
+            dir.mkdirs(); val bb = ByteBuffer.allocate(a.size * 4).order(ByteOrder.LITTLE_ENDIAN); bb.asFloatBuffer().put(a); val part = File(dir, "$key.part"); part.writeBytes(bb.array()); part.renameTo(f)
             dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(16)?.forEach { it.delete() }
         }
         return a

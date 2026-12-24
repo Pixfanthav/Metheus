@@ -9,7 +9,8 @@ import java.util.concurrent.TimeUnit
  * Prompt translation into English for the image models: PLaMo 3 Translate 0.8B (Preferred Networks, Built with PLaMo) through
  * llama.cpp's llama-completion, built with the NDK as one static program (CPU) and shipped as libllamacomp.so.
  *
- *  input : a prompt with Korean, Japanese, Chinese or Russian in it (anything else is left as written)
+ *  input : a prompt with Korean, Japanese, Chinese or Russian in it, or one that reads as French, German or Spanish (anything else is left
+ *          as written; PLaMo has no Portuguese and gives it back untranslated)
  *  prompt: PLaMo's translation format with a context line (an image prompt: tags stay short tags, descriptions natural English) and
  *          a glossary of the Danbooru tag list's other names found in the prompt (plamo/gloss.json: name -> [tag, posts, shared])
  *  output: greedy, up to 256 tokens, cut at PLaMo's next tag
@@ -23,8 +24,25 @@ object Translator {
 
     fun present(root: File) = File(root, "plamo/$GGUF").isFile
 
-    /** the prompt's language for PLaMo (ko, ja, zh, ru) by its letters, or null when it has none of those */
-    fun lang(s: String): String? {
+    // French, German and Spanish share English's letters: told by letters of their own and by small words English does not have (robe, die, solo and the like are left out, and los, las, del and é for the place names and loan words)
+    private val LATIN = mapOf(
+        "fr" to ("éèêëàâçœùûîïô" to "une des les avec dans sur aux du et sous près devant derrière sans cheveux fille garçon femme homme yeux ciel debout assise assis souriante rouge bleu bleue noire blanche verte nuit forêt ville fleurs chat chien".split(' ').toSet()),
+        "de" to ("äöüß" to "ein eine einem einer einen eines mit und im auf der dem den unter vor vom beim ohne neben über hinter mädchen junge frau haare haaren augen kleid himmel steht sitzt liegt nacht wald stadt blumen katze hund".split(' ').toSet()),
+        "es" to ("ñáíóú¿¡" to "una con sobre junto bajo sin entre detrás y chica chico mujer hombre niña pelo ojos vestido cielo noche bosque ciudad flores gato perro sentada sentado rojos azul negro blanco".split(' ').toSet()))
+    // what only Portuguese has: such a prompt is not taken for Spanish
+    private val PT = "uma com em dos das ao na no nos nas não cabelo cabelos olhos menina garota mulher homem noite céu".split(' ').toSet()
+    private val WORD = Regex("\\p{L}+")
+    /** fr, de or es when [s] reads as one of them: at least two signs of it, and more than of the others */
+    private fun latin(s: String): String? {
+        val ws = WORD.findAll(s.lowercase()).map { it.value }.toList()
+        if (ws.count { it in PT } >= 2 || s.any { it in "ãõÃÕ" }) return null
+        val score = LATIN.map { (l, v) -> l to ws.count { it in v.second || it.any { c -> c in v.first } } }.sortedByDescending { it.second }
+        return score[0].takeIf { it.second >= 2 && it.second > score[1].second }?.first
+    }
+
+    /** the prompt's language for PLaMo by its letters and words, or null when it is none it is translated from. [asked]: the user tapped
+     *  "translate" with the app in [asked]'s language, so a prompt in plain letters is taken for that one (an English one comes back unchanged) */
+    fun lang(s: String, asked: String? = null): String? {
         var ko = 0; var kana = 0; var han = 0; var ru = 0
         for (c in s) when (c) {
             in '가'..'힯', in 'ᄀ'..'ᇿ', in '㄰'..'㆏' -> ko++
@@ -37,7 +55,7 @@ object Translator {
             kana > 0 -> "ja"
             han > 0 -> "zh"
             ru > 0 -> "ru"
-            else -> null
+            else -> latin(s) ?: asked?.takeIf { it in LATIN && s.any { c -> c.isLetter() } && WORD.findAll(s.lowercase()).count { w -> w.value in PT } < 2 }
         }
     }
 
@@ -68,7 +86,8 @@ object Translator {
 
     private fun format(root: File, src: String, lang: String): String {
         val sb = StringBuilder("<|plamo:tag|>dataset<|plamo:msg|>translation<|plamo:tag|>context<|plamo:msg|>").append(CTX)
-        val g = glossary(root, src)
+        // the tag names of other languages are looked up by their letters, which in French or Spanish would hit inside words; "solo" there is the tag, not Spanish
+        val g = if (lang !in LATIN) glossary(root, src) else if (src.split(",").any { it.trim() == "solo" }) listOf("solo" to "solo") else emptyList()
         if (g.isNotEmpty()) { sb.append("<|plamo:tag|>glossary"); for ((s, t) in g) sb.append("<|plamo:index|>").append(s).append("<|plamo:item|>").append(t) }
         return sb.append("<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>").append(lang).append("<|plamo:msg|>").append(src)
             .append("<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>").toString()
@@ -94,10 +113,10 @@ object Translator {
 
     /** src in English, or null (no language to translate from, no model, or the program failed: the caller keeps src).
      *  Quoted text stays as written ([Quotes]); if a mark is lost the prompt is translated again as it is (as before 0.11.3). */
-    fun translate(ctx: Context, root: File, src: String, log: (String) -> Unit): String? {
-        val lang = lang(src) ?: return null
+    fun translate(ctx: Context, root: File, src: String, asked: String? = null, log: (String) -> Unit): String? {
+        val lang = lang(src, asked) ?: return null
         val (bare, qs) = Quotes.protect(src)
-        if (qs.isEmpty() || lang(bare) == null) return if (qs.isEmpty()) run1(ctx, root, src, lang, log) else src   // only quoted words: nothing to translate
+        if (qs.isEmpty() || lang(bare, asked) == null) return if (qs.isEmpty()) run1(ctx, root, src, lang, log) else src   // only quoted words: nothing to translate
         run1(ctx, root, bare, lang, log)?.let { out -> Quotes.restore(out, qs)?.let { return it }; log("translation: a quote mark was lost, translating as written") }
         return run1(ctx, root, src, lang, log)
     }

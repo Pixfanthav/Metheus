@@ -8,15 +8,15 @@ import java.net.URL
 /**
  * What a model file's weights are stored as, found before it is fetched or converted, so that a page offering several
  * (bf16, fp8, Q8_0, MXFP4 ...) gives the converter the best one it reads rather than the first listed, and the format it is
- * converted to is asked knowing the source. kconv reads bf16, fp16, fp32, fp8 (e4m3fn / e5m2, ComfyUI's scaled ones too) and
- * GGUF F32 / F16 / BF16 / Q8_0 / Q4_0.
+ * converted to is asked knowing the source. kconv reads bf16, fp16, fp32, fp8 (e4m3fn / e5m2, ComfyUI's scaled ones too),
+ * ComfyUI's INT8 (int8_tensorwise, rotated ones too) and GGUF F32 / F16 / BF16 / Q8_0 .. Q2_K.
  */
 object ModelSrc {
-    /** one file a model is offered as: [fmt] bf16, f16, f32, fp8, q8_0, q4_0, or what it is when kconv does not read it */
+    /** one file a model is offered as: [fmt] bf16, f16, f32, fp8, int8, q8_0, q4_0, or what it is when kconv does not read it */
     class Src(val path: String, val mb: Int, val fmt: String, val url: String = "")
 
     private val READ = listOf(
-        "bf16", "f16", "f32", "fp8",
+        "bf16", "f16", "f32", "fp8", "int8",
         "q8_0", "q8_1", "q6_k",
         "q5_k_m", "q5_k_s", "q5_k", "q5_1", "q5_0",
         "q4_k_m", "q4_k_s", "q4_k", "iq4_nl", "iq4_xs", "q4_1", "q4_0",
@@ -26,12 +26,12 @@ object ModelSrc {
     /** a file that is part of a model or an add-on to it, not a whole model: LoRAs, LyCORIS, control and adapter weights */
     private val ADDON = Regex("(?<![a-z])(lora|lycoris|loha|lokr|dora)(?![a-z])|adapter|control|ip[-_]?adapter|(?<![a-z])(depth|canny|pose)(?![a-z])", RegexOption.IGNORE_CASE)
     /** the files worth offering as the model: whole models the converter reads, none much smaller than the largest (a LoRA or
-     *  control file beside a 10 GB checkpoint), the best first (bf16 / fp16, fp8, Q8, Q6_K, Q5, Q4, Q3/Q2, fp32; smaller first) */
+     *  control file beside a 10 GB checkpoint), the best first (bf16 / fp16, fp8, INT8 / Q8, Q6_K, Q5, Q4, Q3/Q2, fp32; smaller first) */
     fun offered(list: List<Src>): List<Src> {
         val ok = list.filter { readable(it.fmt) && !ADDON.containsMatchIn(it.path.substringAfterLast('/')) }
         val big = ok.maxOfOrNull { it.mb } ?: return emptyList()
         fun tier(f: String) = when {
-            f == "bf16" || f == "f16" -> 0; f == "fp8" -> 1; f.startsWith("q8") -> 2; f == "q6_k" -> 3
+            f == "bf16" || f == "f16" -> 0; f == "fp8" -> 1; f == "int8" || f.startsWith("q8") -> 2; f == "q6_k" -> 3
             f.startsWith("q5") -> 4; f.startsWith("q4") || f.startsWith("iq4") -> 5
             f.startsWith("q3") || f.startsWith("q2") -> 6; else -> 7
         }
@@ -41,7 +41,7 @@ object ModelSrc {
     fun best(list: List<Src>): Src? = list.filter { readable(it.fmt) }.minWithOrNull(compareBy({ READ.indexOf(it.fmt).let { i -> if (i <= 1) 0 else i } }, { it.mb }))
 
     fun label(fmt: String) = when {
-        fmt == "bf16" -> "BF16"; fmt == "f16" -> "FP16"; fmt == "f32" -> "FP32"; fmt == "fp8" -> "FP8"
+        fmt == "bf16" -> "BF16"; fmt == "f16" -> "FP16"; fmt == "f32" -> "FP32"; fmt == "fp8" -> "FP8"; fmt == "int8" -> "INT8"
         fmt.startsWith("q") || fmt.startsWith("iq") -> "GGUF ${fmt.uppercase()}"
         fmt == "shards" -> tr(R.string.split_in_parts)
         fmt.isEmpty() -> "?"; else -> fmt.uppercase()
@@ -54,26 +54,33 @@ object ModelSrc {
     fun lowBit(fmt: String) = fmt.startsWith("q2") || fmt.startsWith("q3") || fmt.startsWith("q4") || fmt.startsWith("iq4")
     fun outs(fmt: String) = when {
         lowBit(fmt) -> listOf("i8", "q4")
-        fmt.startsWith("q5") || fmt.startsWith("q6") || fmt.startsWith("q8") -> listOf("i8", "q4")
+        fmt == "int8" || fmt.startsWith("q5") || fmt.startsWith("q6") || fmt.startsWith("q8") -> listOf("i8", "q4")
         else -> listOf("f16", "i8", "q4")
     }   // INT8 took Q8's place (0.11.0)
 
-    /** the weights' type from a safetensors header: the dtype most of the bytes are in; packed 8- and 4-bit ones (U8 / I8: int8
-     *  ConvRot, nvfp4, int4 ...) told apart by the file's name */
+    /** the packed formats ComfyUI stores in fp8 or INT8 bytes that kconv does not read, by the names its layer descriptions give them */
+    private val PACKED = Regex("mxfp8|nvfp4|convrot_w4a4|w[3-6]a8_int8")
+    /** the weights' type from a safetensors header: the dtype most of the bytes are in. fp8 and INT8 bytes may also hold packed
+     *  formats (mxfp8, nvfp4, 4-bit ones in INT8 bytes): told by the header's own description, the scales beside the weights and the
+     *  file's name. Layers described only inside the file (comfy_quant) are kconv's to refuse */
     fun fromHeader(hdr: String, name: String = ""): String {
-        val o = JSONObject(hdr); val bytes = HashMap<String, Long>()
+        val o = JSONObject(hdr); val bytes = HashMap<String, Long>(); var scales = false
         for (k in o.keys()) {
             if (k == "__metadata__") continue
+            if (k.endsWith(".comfy_quant")) continue        // a layer's description, U8 text beside any of ComfyUI's formats
+            if (k.endsWith(".weight_scale")) scales = true
             val t = o.optJSONObject(k) ?: continue; val off = t.optJSONArray("data_offsets") ?: continue
             bytes.merge(t.optString("dtype"), off.getLong(1) - off.getLong(0), Long::plus)
         }
         val top = bytes.maxByOrNull { it.value }?.key ?: return ""
         val byName = nameFmt(name)
+        val packed = o.optJSONObject("__metadata__")?.optString("_quantization_metadata")?.let { PACKED.find(it)?.value }
         return when (top) {
             "BF16" -> "bf16"; "F16" -> "f16"; "F32" -> "f32"
             // an mxfp8 file's E8M0 block scales are U8 beside the fp8 weights: not the per-tensor / per-row scales kconv applies
-            "F8_E4M3", "F8_E5M2" -> if (byName == "mxfp8" || bytes.containsKey("U8") || bytes.containsKey("F8_E8M0")) "mxfp8" else "fp8"
-            "U8", "I8" -> byName?.takeIf { !readable(it) } ?: "int8 / packed"
+            "F8_E4M3", "F8_E5M2" -> packed ?: if (byName == "mxfp8" || bytes.containsKey("U8") || bytes.containsKey("F8_E8M0")) "mxfp8" else "fp8"
+            "I8" -> packed ?: byName?.takeIf { !readable(it) } ?: if (scales) "int8" else "int8 / packed"
+            "U8" -> packed ?: byName?.takeIf { !readable(it) } ?: "int8 / packed"
             else -> top.lowercase()
         }
     }
@@ -85,7 +92,7 @@ object ModelSrc {
         return when {
             "mxfp4" in n -> "mxfp4"; "nvfp4" in n -> "nvfp4"; "mxfp8" in n -> "mxfp8"; Regex("(?<![a-z0-9])nf4").containsMatchIn(n) -> "nf4"
             Regex("int4|w4a4|svdquant").containsMatchIn(n) -> "int4"
-            Regex("int8|(?<![a-z0-9])i8(?![a-z0-9])|w8a8|convrot").containsMatchIn(n) -> "int8 / packed"
+            Regex("int8|(?<![a-z0-9])i8(?![a-z0-9])|w8a8|convrot").containsMatchIn(n) -> "int8"
             Regex("fp8|f8_e|e4m3|e5m2").containsMatchIn(n) -> "fp8"
             "bf16" in n -> "bf16"; Regex("fp16|(?<![a-z0-9])f16(?![a-z0-9])|half").containsMatchIn(n) -> "f16"; Regex("fp32|(?<![a-z0-9])f32(?![a-z0-9])").containsMatchIn(n) -> "f32"
             else -> null

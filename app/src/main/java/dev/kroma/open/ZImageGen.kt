@@ -10,10 +10,11 @@ import java.io.File
  * The blocks run in three ranges ([Engine.K2.stepRange]): the context refiner (blocks 0-1, no modulation) once per prompt on the text,
  * then every step the noise refiner (2-3) on the picture's 4096 tokens and the 30 main layers (4-33) on [text | picture]. Everything
  * between them (embeddings, the time, the modulations, the last layer) is here on the CPU. Any size in 16s (the screen gives 64s) up to
- * 2048 x 2048, 8 steps, no CFG; the picture's rows are padded for the engine ([MossGen.rows]) and masked.
+ * 2048 x 2048, 8 steps and no CFG as released (extended mode: the samplers, schedules and CFG of the others); the picture's rows are padded for the engine ([MossGen.rows]) and masked.
  */
 class ZImageGen(private val dir: File, val w: Int = 1024, val h: Int = 1024, private val log: (String) -> Unit = {}) : AutoCloseable {
     companion object {
+        private const val PART = 2048
         const val D = 3840; const val C = 16
         /** the release's shift: sigma = 3 t / (1 + 2 t) on t from 1 down to 0 */
         const val SHIFT = 3.0
@@ -91,8 +92,8 @@ class ZImageGen(private val dir: File, val w: Int = 1024, val h: Int = 1024, pri
     private fun silu(x: FloatArray) = FloatArray(x.size) { val v = x[it]; (v / (1.0 + Math.exp(-v.toDouble()))).toFloat() }
 
     /** the encoder's layer-34 output [T x 2560] for [ids] */
-    fun encode(kte: File, ids: IntArray): FloatArray =
-        (Engine.openKte(kte) ?: error("the text encoder could not open $kte")).use { it.encode(File(kte, "embed.f16"), ids, 1, 2560) }
+    fun encode(kte: File, ids: IntArray): FloatArray = EncKeep.of("text", log, "zimage", kte, ids) {
+        (Engine.openKte(kte) ?: error("the text encoder could not open $kte")).use { it.encode(File(kte, "embed.f16"), ids, 1, 2560) } }
 
     /** RoPE cos / sin [rows x 64] for 3-axis positions (axes of 32, 48, 48 dims at theta 256: 16, 24, 24 bands); rows past [pos] none */
     private fun rope(pos: List<IntArray>, rows: Int): Pair<java.nio.ByteBuffer, java.nio.ByteBuffer> {
@@ -110,33 +111,51 @@ class ZImageGen(private val dir: File, val w: Int = 1024, val h: Int = 1024, pri
     private var eng: Engine.K2? = null; private val bufs = ArrayList<java.nio.ByteBuffer>()
     private fun buf(bytes: Long) = Engine.direct(bytes).also { bufs.add(it) }
 
-    /** [hidden] [T x 2560] -> the denoised latent [16 x h/8 x w/8]; [onStep] (step, blocks done of 32) */
-    fun generate(hidden: FloatArray, T: Int, seed: Long, steps: Int, stop: () -> Boolean, onPreview: (FloatArray) -> Unit, onStep: (Int, Int) -> Unit): FloatArray {
-        // the text: RMSNorm, then 2560 -> 3840, padded to 32 rows with the pad token
+    /** a prompt's hidden state [T x 2560] -> the text rows the main layers take: RMSNorm, 2560 -> 3840, padded to 32s with the pad
+     *  token, then the context refiner (blocks 0-1) once. Returns the rows and their count. */
+    private fun context(hidden: FloatArray, T: Int): Pair<FloatArray, Int> {
         val tc = (T + 31) / 32 * 32
         val nw = vec("cap_embedder.0.weight"); val xn = FloatArray(T * 2560)
         for (r in 0 until T) { var q = 0.0; for (c in 0 until 2560) { val v = hidden[r * 2560 + c]; q += v * v }
             val k = (1.0 / Math.sqrt(q / 2560 + 1e-5)).toFloat(); for (c in 0 until 2560) xn[r * 2560 + c] = hidden[r * 2560 + c] * k * nw[c] }
         val cap = FloatArray(tc * D); System.arraycopy(lin("cap_embedder.1", xn, T), 0, cap, 0, T * D)
         val padT = vec("cap_pad_token"); for (r in T until tc) System.arraycopy(padT, 0, cap, r * D, D)
-        // the rows each range runs on, padded for the engine and masked past the real ones (832 x 1216: 3952 picture rows, 4096 run)
-        val Lc = MossGen.rows(tc); val L = MossGen.rows(tc + N); val Ln = MossGen.rows(N)
-        eng = Engine.openK2(dir, maxOf(L, Lc, Ln), log = log, set = loraSet) ?: error(Engine.loraError ?: "the engine could not open $dir")
-        val seqB = buf(maxOf(L, Lc, Ln).toLong() * D * 4); val tvN = buf(2L * 4 * D * 4); val tvL = buf(30L * 4 * D * 4)
-        // positions (t, y, x): the text 1.., the picture at the text's end + 1 with its rows and columns
-        val capPos = List(tc) { intArrayOf(it + 1, 0, 0) }; val imgPos = List(N) { intArrayOf(tc + 1, it / GW, it % GW) }
-        val (cosC, sinC) = rope(capPos, Lc); val (cosI, sinI) = rope(imgPos, Ln); val (cosF, sinF) = rope(capPos + imgPos, L)
-        // the context refiner, once
-        var t0 = System.currentTimeMillis()
-        run { val s = seqB.asFloatBuffer(); s.put(cap); while (s.position() < Lc * D) s.put(0f); s.rewind()
-            eng!!.stepRange(s, null, cosC.asFloatBuffer(), sinC.asFloatBuffer(), 0, 2, Lc, tc, Lc); s.get(cap, 0, tc * D) }
+        val Lc = MossGen.rows(tc); val t0 = System.currentTimeMillis()
+        val (cosC, sinC) = rope(List(tc) { intArrayOf(it + 1, 0, 0) }, Lc)
+        val s = seqB!!.asFloatBuffer(); s.put(cap); while (s.position() < Lc * D) s.put(0f); s.rewind()
+        eng!!.stepRange(s, null, cosC.asFloatBuffer(), sinC.asFloatBuffer(), 0, 2, Lc, tc, Lc); s.get(cap, 0, tc * D)
         log("  context refiner: $T tokens ($tc rows) · ${System.currentTimeMillis() - t0} ms")
-        val sig = sigmas(steps); val rng = java.util.Random(seed)
-        val lat = FloatArray(C * LH * LW) { rng.nextGaussian().toFloat() }; var x0 = lat
+        return cap to tc
+    }
+    private var seqB: java.nio.ByteBuffer? = null
+
+    /**
+     * [hidden] [T x 2560] -> the denoised latent [16 x h/8 x w/8]; [onStep] (step, blocks done of 32).
+     * [sig] the sigmas (the release's own: [sigmas]), [sampler] one of [FlowSampler]'s (the release: euler). CFG above 1 runs the
+     * main layers a second time on the negative text ([negHidden], [negT] rows): v = vu + cfg (v - vu); the noise refiner sees the
+     * picture alone, so it runs once.
+     */
+    fun generate(hidden: FloatArray, T: Int, seed: Long, sig: DoubleArray, sampler: String = "euler", cfg: Float = 1f, shift: Double = SHIFT,
+                 negHidden: FloatArray? = null, negT: Int = 0,
+                 stop: () -> Boolean, onPreview: (FloatArray) -> Unit, onStep: (Int, Int) -> Unit): FloatArray {
+        val useCfg = cfg > 1.0001f && negHidden != null && negT > 0
+        val tcMax = (maxOf(T, if (useCfg) negT else 0) + 31) / 32 * 32
+        val Ln = MossGen.rows(N); val rowsMax = maxOf(MossGen.rows(tcMax + N), MossGen.rows(tcMax), Ln)
+        eng = Engine.openK2(dir, rowsMax, log = log, set = loraSet) ?: error(Engine.loraError ?: "the engine could not open $dir")
+        seqB = buf(rowsMax.toLong() * D * 4); val tvN = buf(2L * 4 * D * 4); val tvL = buf(30L * 4 * D * 4)
+        val (cap, tc) = context(hidden, T); val neg = if (useCfg) context(negHidden!!, negT) else null
+        // positions (t, y, x): the text 1.., the picture at the text's end + 1 with its rows and columns
+        fun imgPos(tc: Int) = List(N) { intArrayOf(tc + 1, it / GW, it % GW) }
+        val (cosI, sinI) = rope(imgPos(tc), Ln)
+        fun full(tc: Int) = MossGen.rows(tc + N).let { L -> rope(List(tc) { intArrayOf(it + 1, 0, 0) } + imgPos(tc), L).let { (c, s) -> Triple(L, c, s) } }
+        val fP = full(tc); val fN = neg?.let { full(it.second) }
+        val steps = sig.size - 1; val rng = java.util.Random(seed)
+        val lat = FloatArray(C * LH * LW) { (rng.nextGaussian() * sig[0]).toFloat() }; var x0 = lat
+        val fs = FlowSampler(sampler, sig, 0, { FloatArray(C * LH * LW) { rng.nextGaussian().toFloat() } }, shift)
         val prof = Engine.OpProf()
         for (i in 0 until steps) {
             if (stop()) break
-            t0 = System.currentTimeMillis()
+            val t0 = System.currentTimeMillis()
             // the time: (1 - sigma) * 1000, 256 dims (cos | sin), then the MLP
             val tt = (1.0 - sig[i]) * 1000.0; val e = FloatArray(256)
             for (k in 0 until 128) { val ph = tt * Math.exp(-Math.log(10000.0) * k / 128); e[k] = Math.cos(ph).toFloat(); e[128 + k] = Math.sin(ph).toFloat() }
@@ -148,28 +167,39 @@ class ZImageGen(private val dir: File, val w: Int = 1024, val h: Int = 1024, pri
             val tok = FloatArray(N * 64)
             for (c in 0 until C) for (y in 0 until LH) for (x in 0 until LW) tok[((y / 2) * GW + x / 2) * 64 + ((y % 2) * 2 + x % 2) * C + c] = lat[(c * LH + y) * LW + x]
             val img = lin("x_embedder", tok, N)
-            val seq = seqB.asFloatBuffer(); var tEng = 0L
+            val seq = seqB!!.asFloatBuffer(); var tEng = 0L
+            val half = if (useCfg) 2 else 1
             // the noise refiner on the picture alone
             seq.put(img); while (seq.position() < Ln * D) seq.put(0f); seq.rewind(); var e0 = System.currentTimeMillis()
-            Engine.withProgress({ eng!!.progress() }, 32, { b -> onStep(i, b) }) { eng!!.stepRange(seq, tvN.asFloatBuffer(), cosI.asFloatBuffer(), sinI.asFloatBuffer(), 2, 4, Ln, N, Ln) }
+            Engine.withProgress({ eng!!.progress() }, 32, { b -> onStep(i, b / half) }) { eng!!.stepRange(seq, tvN.asFloatBuffer(), cosI.asFloatBuffer(), sinI.asFloatBuffer(), 2, 4, Ln, N, Ln) }
             prof.add(0)
             seq.get(img); seq.rewind(); tEng += System.currentTimeMillis() - e0
-            // the main layers on [text | picture | spare rows (masked)]
-            seq.put(cap, 0, tc * D); seq.put(img); while (seq.position() < L * D) seq.put(0f); seq.rewind(); e0 = System.currentTimeMillis()
-            Engine.withProgress({ eng!!.progress() }, 32, { b -> onStep(i, b) }) { eng!!.stepRange(seq, tvL.asFloatBuffer(), cosF.asFloatBuffer(), sinF.asFloatBuffer(), 4, 34, L, tc + N, L) }
-            prof.add(1)
-            tEng += System.currentTimeMillis() - e0
-            val out = FloatArray(N * D); seq.position(tc * D); seq.get(out); seq.rewind()
-            // the last layer: LayerNorm without affine, times 1 + scale, then 3840 -> 64
             val sc = lin("final_layer.adaLN_modulation.1", silu(temb), 1)
-            java.util.stream.IntStream.range(0, N).parallel().forEach { r -> var m = 0.0; var q = 0.0; for (c in 0 until D) { val v = out[r * D + c].toDouble(); m += v; q += v * v }; m /= D; q = q / D - m * m
-                val k = (1.0 / Math.sqrt(q + 1e-6)).toFloat(); val mf = m.toFloat(); for (c in 0 until D) out[r * D + c] = (out[r * D + c] - mf) * k * (1f + sc[c]) }
-            val o = lin("final_layer.linear", out, N)
-            // velocity = -output, unpatchified; Euler on sigma
-            val dt = (sig[i + 1] - sig[i]).toFloat(); val s = sig[i].toFloat(); val den = FloatArray(lat.size); var bad = 0
+            // the main layers on [text | picture | spare rows (masked)], then the last layer: the velocity [N x 64]
+            fun vel(cap: FloatArray, tc: Int, f: Triple<Int, java.nio.ByteBuffer, java.nio.ByteBuffer>, b0: Int): FloatArray {
+                val L = f.first
+                seq.put(cap, 0, tc * D); seq.put(img); while (seq.position() < L * D) seq.put(0f); seq.rewind(); e0 = System.currentTimeMillis()
+                var fresh = b0 == 0       // the negative's first reads may still be the positive's end (the engine resets at the positive)
+                Engine.withProgress({ eng!!.progress() }, 32, { b -> if (b < 32) fresh = true; if (fresh) onStep(i, b0 + b / half) }) { eng!!.stepRange(seq, tvL.asFloatBuffer(), f.second.asFloatBuffer(), f.third.asFloatBuffer(), 4, 34, L, tc + N, L) }
+                prof.add(1)
+                tEng += System.currentTimeMillis() - e0
+                // in parts of 2048 rows: with the stream itself in the heap, all of a 2048 x 2048 picture's rows (240 MB) do not go in a second time
+                val o = FloatArray(N * 64); val out = FloatArray(minOf(PART, N) * D)
+                for (r0 in 0 until N step PART) { val n = minOf(PART, N - r0); seq.position((tc + r0) * D); seq.get(out, 0, n * D)
+                // LayerNorm without affine, times 1 + scale, then 3840 -> 64
+                java.util.stream.IntStream.range(0, n).parallel().forEach { r -> var m = 0.0; var q = 0.0; for (c in 0 until D) { val v = out[r * D + c].toDouble(); m += v; q += v * v }; m /= D; q = q / D - m * m
+                    val k = (1.0 / Math.sqrt(q + 1e-6)).toFloat(); val mf = m.toFloat(); for (c in 0 until D) out[r * D + c] = (out[r * D + c] - mf) * k * (1f + sc[c]) }
+                System.arraycopy(lin("final_layer.linear", out, n), 0, o, r0 * 64, n * 64) }
+                seq.rewind(); return o
+            }
+            val o = vel(cap, tc, fP, 0)
+            if (useCfg) { val ou = vel(neg!!.first, neg.second, fN!!, 16); for (k in o.indices) o[k] = ou[k] + cfg * (o[k] - ou[k]) }
+            // velocity = -output, unpatchified; the denoised estimate x - sigma v, then the sampler's step
+            val s0 = sig[i].toFloat(); val den = FloatArray(lat.size); var bad = 0
             for (c in 0 until C) for (y in 0 until LH) for (x in 0 until LW) {
                 val v = -o[((y / 2) * GW + x / 2) * 64 + ((y % 2) * 2 + x % 2) * C + c]; if (!v.isFinite()) bad++
-                val j = (c * LH + y) * LW + x; den[j] = lat[j] - s * v; lat[j] += dt * v }
+                val j = (c * LH + y) * LW + x; den[j] = lat[j] - s0 * v }
+            fs.step(lat, den, i)
             onStep(i, 32)
             x0 = if (i + 1 < steps) den else lat
             if (i + 1 < steps) onPreview(den)

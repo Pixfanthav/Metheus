@@ -14,19 +14,42 @@ import java.util.Locale
  * theme the dialogs take. Kept in the "kroma" preferences; switching recreates the activity.
  */
 object Look {
-    @Volatile var light = false
-    fun load(ctx: Context) { light = ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).getBoolean("light", false) }
-    fun set(ctx: Context, on: Boolean) { light = on; ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).edit().putBoolean("light", on).apply() }
+    /** a colour set: its name, the accent on the dark and on the light screens, and the two ends of its icon's gradient */
+    class Palette(val id: String, val label: String, val dark: Int, val light: Int, val icon: Pair<Int, Int>)
     private fun rgb(r: Int, g: Int, b: Int) = android.graphics.Color.rgb(r, g, b)
+    private fun hex(h: Long) = (h or 0xFF000000).toInt()
+    /** Kroma's orange first (the default); the others as the editions' icons have them (Metheus ice, -E blue, -D yellow) */
+    val palettes = listOf(
+        Palette("kroma", "Kroma", hex(0xFA6F50), hex(0xE25838), hex(0xFF8A5B) to hex(0xFF4B5C)),
+        Palette("ice", "Metheus", hex(0xA6D8F7), hex(0x4FA6DA), hex(0xF4FAFF) to hex(0x8CCBF0)),
+        Palette("e", "Metheus-E", hex(0x4FA3FF), hex(0x4FA3FF), hex(0x38C8FF) to hex(0x3B66FF)),
+        Palette("d", "Metheus-D", hex(0xFFCC3D), hex(0xFFCC3D), hex(0xFFE047) to hex(0xEC8A24)))
+    @Volatile var light = false
+    @Volatile var palette = palettes[0]
+    fun load(ctx: Context) { val p = ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE)
+        light = p.getBoolean("light", false); palette = palettes.firstOrNull { it.id == p.getString("palette", "") } ?: palettes[0] }
+    fun set(ctx: Context, on: Boolean) { light = on; ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).edit().putBoolean("light", on).apply() }
+    fun setPalette(ctx: Context, id: String) { palette = palettes.firstOrNull { it.id == id } ?: palettes[0]
+        ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).edit().putString("palette", palette.id).apply() }
+    /** the platform theme for the dialogs' and fields' own accent: dark or light, in the palette */
+    val style get() = when (palette.id) {
+        "ice" -> if (light) R.style.Kroma_Light_Ice else R.style.Kroma_Ice
+        "e" -> if (light) R.style.Kroma_Light_E else R.style.Kroma_E
+        "d" -> if (light) R.style.Kroma_Light_D else R.style.Kroma_D
+        else -> if (light) R.style.Kroma_Light else R.style.Kroma }
     val bg get() = if (light) rgb(0xF4, 0xF5, 0xF7) else rgb(0x16, 0x17, 0x1B)
     val card get() = if (light) rgb(0xFF, 0xFF, 0xFF) else rgb(0x1F, 0x21, 0x27)
     val field get() = if (light) rgb(0xE6, 0xE7, 0xEC) else rgb(0x2A, 0x2C, 0x33)
     val ink get() = if (light) rgb(0x1C, 0x1D, 0x22) else rgb(0xEC, 0xEC, 0xF0)
     val muted get() = if (light) rgb(0x66, 0x69, 0x73) else rgb(0x9A, 0x9C, 0xA6)
-    /** the icon's orange; a little deeper on white, where the bright one is hard to read as text */
-    val accent get() = if (light) rgb(0xE2, 0x58, 0x38) else rgb(0xFA, 0x6F, 0x50)
-    /** the dark text on an orange button, the same in both */
-    val onAccent = rgb(0x1B, 0x12, 0x0F)
+    /** the palette's accent; a little deeper on white, where the bright one is hard to read as text */
+    val accent get() = if (light) palette.light else palette.dark
+    /** the text on an accent button: dark on a bright accent, white on a deep one */
+    val onAccent get() = accent.let { c -> val l = 0.2126 * lin(android.graphics.Color.red(c)) + 0.7152 * lin(android.graphics.Color.green(c)) + 0.0722 * lin(android.graphics.Color.blue(c))
+        if ((l + 0.05) / 0.055 >= 1.05 / (l + 0.05)) rgb(0x1B, 0x12, 0x0F) else android.graphics.Color.WHITE }
+    private fun lin(v: Int) = (v / 255.0).let { if (it <= 0.04045) it / 12.92 else Math.pow((it + 0.055) / 1.055, 2.4) }
+    /** the download bar's blue, teal where the accent itself is blue */
+    val download get() = if (palette.id == "e") rgb(0x2B, 0xB5, 0xA0) else hex(0x4A9BE8)
     /** a touched control's ripple: white over the dark, black over the light */
     val touch get() = if (light) android.graphics.Color.argb(0x26, 0, 0, 0) else android.graphics.Color.argb(0x4D, 0xFF, 0xFF, 0xFF)
     val switchOff get() = if (light) rgb(0xFF, 0xFF, 0xFF) else rgb(0xC8, 0xC9, 0xD0)
@@ -95,7 +118,7 @@ fun tr(en: String, ko: String, zh: String? = null, ja: String? = null, ru: Strin
 enum class Chip(val tag: String, val arch: String, val socs: Map<String, String>, val tested: Set<String>) {
     // 8 Gen 1 (v69) is left out of this release: its engine runs but the numbers came out wrong on one phone, not fixed;
     // libkengine_skel_v69.so is not in the APK and the chip is not detected (the "not supported" screen)
-    // 8s Gen 3 (SM8635) and 7+ Gen 3 (SM7675) are v73 by number with less VTCM: listed as [SMALL73] below (Anima only).
+    // 8s Gen 3 (SM8635) and 7+ Gen 3 (SM7675) are v73 by number with less VTCM: listed as [SMALL73] below.
     // 8s Gen 3 has no working fp16 HMX either (its log: fp16 tile error 100%): INT8 only, like 8s Gen 4 ([noFp16]), and offered the
     // same models as a trial; with its 4 MB of VTCM, a part laid out for 8 MB says so and stops.
     // 8s Gen 4 (SM8735): 4 MB VTCM and the INT8-only path; no longer beta from 0.11.3.
@@ -104,16 +127,19 @@ enum class Chip(val tag: String, val arch: String, val socs: Map<String, String>
     ELITE("8elite", "v79", linkedMapOf("SM8750" to "Snapdragon 8 Elite"), setOf("SM8750")),
     // 8 Gen 5 (SM8845): the same v81 NPU (HMX 1, HVX 8, fp16) with half the scalar units; its VTCM is not in Qualcomm's brief.
     // Elite Gen 5's downloads and engine, untried (shown as beta): a VTCM under 8 MB shows in the diagnosis and the log
-    ELITE5("8elite_gen5", "v81", linkedMapOf("SM8850" to "Snapdragon 8 Elite Gen 5", "SM8845" to "Snapdragon 8 Gen 5"), setOf("SM8850")),
+    // 8 Elite Gen 6 and Extreme Gen 6 (SM8950, SM8975): Hexagon v85, for which there is no build yet. The v81 one is loaded as it is, untried (shown as beta):
+    // the engine tries its HMX when it opens (fp16, then INT8) and stops by itself when both come out wrong
+    ELITE5("8elite_gen5", "v81", linkedMapOf("SM8850" to "Snapdragon 8 Elite Gen 5", "SM8845" to "Snapdragon 8 Gen 5",
+        "SM8950" to "Snapdragon 8 Elite Gen 6", "SM8975" to "Snapdragon 8 Elite Extreme Gen 6"), setOf("SM8850")),
     // 7 Gen 4 (SM7750, 0.11.3): v73 with no fp16 HTP in Qualcomm's own device list (htp-supports-fp16 false), VTCM not published:
-    // INT8 only like 8s Gen 4 and Anima only like 7+ Gen 3 until a log shows more (GitHub issue #2).
-    // the cut-down v73s (8s Gen 3, 7+ Gen 3, 7 Gen 4): 8 Gen 2's downloads and engine, Anima only and untried: the engine asks
+    // INT8 only like 8s Gen 4, with the same models (GitHub issue #2).
+    // the cut-down v73s (8s Gen 3, 7+ Gen 3, 7 Gen 4): 8 Gen 2's downloads and engine (7+ Gen 3: Anima only): the engine asks
     // for 4 MB of VTCM where the chip has less than 8 and sizes the blocks' tiles to it; whatever is laid out for 8 MB says so and stops.
     SMALL73("8gen2", "v73", linkedMapOf("SM8635" to "Snapdragon 8s Gen 3", "SM7675" to "Snapdragon 7+ Gen 3",
         "SM7750" to "Snapdragon 7 Gen 4"), setOf("SM8635"));   // 8s Gen 3 out of beta (0.11.3); 7+ Gen 3 and 7 Gen 4 still trial
 
-    /** a chip on which only Anima is offered, as a trial ([SMALL73]): 7+ Gen 3, 7 Gen 4. 8s Gen 3 is offered what 8s Gen 4 is ([noFp16]) */
-    val animaOnly get() = this == SMALL73 && soc != "SM8635"
+    /** a chip on which only Anima is offered, as a trial ([SMALL73]): 7+ Gen 3. 8s Gen 3 and 7 Gen 4 are offered what 8s Gen 4 is ([noFp16]) */
+    val animaOnly get() = this == SMALL73 && soc == "SM7675"     // 7 Gen 4 opened like 8s Gen 3 (0.12.2: its Anima reported fine on the INT8 path)
     /** the INT8-only path (8s Gen 4, 8s Gen 3, 7 Gen 4), so INT8 weights are the default */
     val noFp16 get() = soc == "SM8735" || soc == "SM8635" || soc == "SM7750"
     /** 4 MB of VTCM instead of 8 (the cut-down v73s and 8s Gen 4): the INT8 attention, which has no slab fallback, holds at most about
@@ -121,7 +147,7 @@ enum class Chip(val tag: String, val arch: String, val socs: Map<String, String>
     val smallVtcm get() = this == SMALL73 || soc == "SM8735"
 
     /** the NPU's name, the same for every SoC of the generation */
-    val npu get() = "Hexagon $arch"
+    val npu get() = if (soc == "SM8950" || soc == "SM8975") "Hexagon v85 ($arch)" else "Hexagon $arch"
     /** this phone's SoC (or the generation's first) */
     val soc get() = socs.keys.firstOrNull { Build.SOC_MODEL.uppercase().startsWith(it) } ?: socs.keys.first()
     /** this phone's Snapdragon by name, with its NPU */
@@ -184,7 +210,7 @@ object Logs {
             appendLine(hardware(ctx))
             appendLine("----")
         }
-        return File(ctx.cacheDir, "kroma_report.txt").apply { writeText(head + recent() + exits(am, ctx) + logcat()) }
+        return File(ctx.cacheDir, "metheus_report.txt").apply { writeText(head + recent() + exits(am, ctx) + logcat()) }
     }
 
     /** The phone and the app's state beyond the first lines, for a bug report: the CPU, battery and heat, the settings that change the

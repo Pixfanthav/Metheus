@@ -349,7 +349,7 @@
     <string name="basis_krea_2_community_license_4">"Grundlage: Krea 2 Community License §4.2 und die Acceptable Use Policy von Krea. Volltext: Einstellungen → Lizenz und Hinweise."</string>
     <string name="basis_the_law_and_the_circlestone">"Grundlage: das Gesetz und die CircleStone Non-Commercial License §4(a)(iv), die Darstellungen sexuellen Kindesmissbrauchs verbietet. Volltext: Einstellungen → Lizenz und Hinweise."</string>
     <string name="basis_the_law_child_sexual_abuse">"Grundlage: das Gesetz (Darstellungen sexuellen Kindesmissbrauchs)."</string>
-    <string name="basis_kroma_s_own_age_setting">"Grundlage: Metheuss eigene Alterseinstellung, nicht die Modelllizenz: Inhalte für Erwachsene werden angezeigt, sobald ein Erwachsener sie in den Einstellungen einschaltet."</string>
+    <string name="basis_kroma_s_own_age_setting">"Grundlage: Metheus' eigene Alterseinstellung, nicht die Modelllizenz: Inhalte für Erwachsene werden angezeigt, sobald ein Erwachsener sie in den Einstellungen einschaltet."</string>
     <string name="picture_discarded_minor">"Bild verworfen.\nGrund: Der Klassifikator hat es als Inhalt für Erwachsene eingestuft, Wert %1$.2f, und der Prompt bezieht sich auf einen Minderjährigen. Die Richtlinie verbietet sexuelle Inhalte mit Minderjährigen.\n"</string>
     <string name="picture_blurred_adult">"Bild unscharf gemacht und nicht gespeichert.\nGrund: Der Klassifikator hat es als Inhalt für Erwachsene eingestuft: Wert %1$.2f, Schwelle %2$.2f. "</string>
     <string name="adult_setting_can_turn_off">"Inhalte für Erwachsene sind an sich nicht verboten: Erwachsene können dies in den Einstellungen ausschalten. "</string>
@@ -418,7 +418,7 @@
     <string name="info_seed_d" formatted="false">"Seed %d"</string>
     <string name="info_made_in_s" formatted="false">"Erstellt in %s"</string>
     <string name="info_battery" formatted="false">"Akku %.1f → %.1f°C (%+.1f), Durchschnitt %.1f°C"</string>
-    <string name="translation_only_from">"Die Übersetzung funktioniert aus dem Koreanischen, Japanischen, Chinesischen und Russischen ins Englische. Bei anderen Sprachen schreibe den Prompt auf Englisch."</string>
+    <string name="translation_only_from">"Die Übersetzung funktioniert aus dem Koreanischen, Japanischen, Chinesischen, Russischen, Französischen, Deutschen und Spanischen ins Englische. Bei anderen Sprachen schreibe den Prompt auf Englisch."</string>
     <string name="opt_light">"Heller Modus"</string>
     <string name="trial_anima_first">"Testweise Unterstützung auf diesem Chip. Probiere zuerst Anima: Wenn Anima hier nicht läuft, laufen die anderen Modelle auch nicht."</string>
     <string name="info_finetune_s" formatted="false">"Feinabstimmung: %s"</string>
@@ -436,11 +436,11 @@
     <string name="crop_output">"Ausgabe %1$s×%2$s"</string>
     <string name="crop_hint">"Innen ziehen verschiebt den Rahmen, an einer Ecke oder Kante ziehen ändert die Größe."</string>
     <string name="crop_this">"Zuschneiden"</string>
+    <string name="crop_put_back">"Ergebnis wieder ins ganze Bild einsetzen"</string>
     <string name="ext_ask_title">"Erweiterten Modus einschalten?"</string>
     <string name="ext_ask_msg">"Der erweiterte Modus bietet Sampler, Scheduler, CFG, Shift und Negativ-Prompt, den Import feinabgestimmter Modelle (mit INT8-Kopie) und die Temperaturanzeige. Die eingebauten Modelle sind destilliert, daher sind manche Werte fest; feinabgestimmte Modelle nehmen alle an. Du kannst das später in den Einstellungen ändern."</string>
     <string name="ext_ask_on">"Einschalten"</string>
     <string name="ext_ask_later">"Nicht jetzt"</string>
-    <string name="tune_fixed_hint">"Werte des Modells · tippen für den erweiterten Modus"</string>
     <string name="saved_to_file">"In der Datei gespeichert."</string>
     <string name="save_failed">"Speichern fehlgeschlagen."</string>
     <string name="pictures_in_the_app">"In der App aufbewahrte Bilder"</string>
@@ -496,4 +496,54 @@
     <string name="fixed_prompt">"Fester Prompt"</string>
     <string name="fixed_prompt_hint">"Nur für dieses Modell, immer vor den Prompt gesetzt"</string>
     <string name="negative_prompt">"Negativer Prompt"</string>
+    <string name="storage_unavailable">Der Speicher des Telefons ist gerade nicht verfügbar. Schließe die App und öffne sie gleich noch einmal.</string>
+    <string name="album_to_gallery">"In Galerie speichern"</string>
+    <string name="album_to_gallery_n">"%d in Galerie"</string>
+    <string name="ext_for_model">"%s ist bereit. Feinabgestimmte Modelle werden im erweiterten Modus gewählt, der gerade aus ist. Einschalten?"</string>
+    <string name="accel_merged">"Beschleunigung bereits enthalten"</string>
+    <string name="accel_merged_ask">"Ist in %s bereits ein Beschleunigungs-LoRA (Turbo, 4 oder 8 Schritte) enthalten? Meist steht das auf der Modellseite. Falls ja, lässt die App ihr eigenes Turbo-LoRA weg; zwei zugleich verfälschen die Farben. Das lässt sich später in den erweiterten Einstellungen ändern."</string>
+    <string name="accel_merged_name">"Der Dateiname deutet darauf hin."</string>
+    <string name="accel_yes">"Ja"</string>
+    <string name="accel_no">"Nein"</string>
+    <string name="opt_auto_upscale">"Nach dem Erzeugen ×2 hochskalieren"</string>
+    <string name="scout_btn">"Erst %d Kompositionen ansehen"</string>
+    <string name="scout_pick">"Komposition wählen"</string>
+    <string name="scout_note">"Grobe Schätzungen nach den ersten Schritten. Antippen, um das Bild fertig zu zeichnen."</string>
+    <string name="scout_more">"Andere"</string>
+    <string name="scout_start">"Mit einem Startbild ist keine Kompositionsvorschau möglich."</string>
+    <string name="moss_needs_encoder">"Für ein Startbild braucht MOSS-Image seinen Bild-Encoder (69 MB). Er lässt sich in der Modellliste laden."</string>
+    <string name="scout_few_steps">"Mindestens 2 Schritte nötig."</string>
+    <string name="undo">"Rückgängig"</string>
+    <string name="redo">"Wiederholen"</string>
+    <string name="theme">"Design"</string>
+    <string name="theme_icon">"App-Symbol"</string>
+    <string name="theme_accent">"Akzentfarbe"</string>
+    <string name="theme_icon_ask">"Beim Wechsel des Symbols kann sich die App schließen. Verschwindet das Symbol vom Startbildschirm, füge es aus der App-Liste wieder hinzu."</string>
+    <string name="theme_icon_go">"Ändern"</string>
+    <string name="moss_ref_add">"+ Figurenreferenz hinzufügen"</string>
+    <string name="moss_ref_change">"Figurenreferenz ändern"</string>
+    <string name="moss_ref_remove">"Entfernen"</string>
+    <string name="moss_ref_whole">"Ganzes Bild wird gelesen"</string>
+    <string name="moss_ref_painted">"Nur der bemalte Teil ✓"</string>
+    <string name="moss_ref_paint_hint">"Übermale die Figur. Nicht Übermaltes wird weggelassen. Mit zwei Fingern zoomen."</string>
+    <string name="moss_ref_strength">"Stärke der Referenz"</string>
+    <string name="moss_ref_storage">"Figurenreferenz (SnapRef)"</string>
+    <string name="moss_ref_about">"Füge ein Bild einer Figur ein und beschreibe im Prompt nur die Szene. Figur und Zeichenstil kommen aus dem Bild.\n\nDafür wird SnapRef Moss v4 von ArcAnima benötigt (Apache 2.0, %1$d MB). Kleidung und Details können sich ändern."</string>
+    <string name="moss_ref_reading">"Referenzbild wird gelesen… %1$d%%"</string>
+    <string name="moss_ref_converting">"Referenzdateien werden vorbereitet… %1$d%%"</string>
+    <string name="moss_ref_ready">"Die Figurenreferenz ist bereit. Wähle ein Bild."</string>
+    <string name="moss_ref_damaged">"die heruntergeladene Datei ist beschädigt, bitte erneut herunterladen"</string>
+    <string name="moss_ref_no_room">"nicht genug Speicher für die Referenz: %1$s nötig, %2$s frei"</string>
+    <string name="tool_add">"Hinzufügen"</string>
+    <string name="tool_remove">"Entfernen"</string>
+    <string name="tool_ref">"Referenz"</string>
+    <string name="tool_info">"Info"</string>
+    <string name="tool_out_title">"Auf welches Format erweitern?"</string>
+    <string name="tool_what_edit">"Was soll sich ändern?"</string>
+    <string name="tool_what_add">"Was soll wo hinzugefügt werden?"</string>
+    <string name="tool_what_remove">"Was soll entfernt werden?"</string>
+    <string name="tool_brush">"Stattdessen malen"</string>
+    <string name="tool_ready">"Alles ist eingestellt. Prompt prüfen und auf „Erzeugen“ tippen."</string>
+    <string name="need_files">"%1$s ist noch nicht auf diesem Telefon. Jetzt herunterladen (%2$s)?"</string>
+    <string name="edit_needs_picture">"Füge zuerst das Bild hinzu, das geändert werden soll (bis zu 3)."</string>
 </resources>

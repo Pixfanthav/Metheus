@@ -27,14 +27,15 @@ import kotlin.concurrent.thread
  * matches, so an interrupted or corrupted download can never be loaded.
  */
 class Models(private val ctx: Context) {
-    val root: File = ctx.getExternalFilesDir(null)!!
+    val root: File = filesRoot(ctx)
     val bundle get() = File(root, "krea_bundle")
     private val prefs = ctx.getSharedPreferences("kroma", Context.MODE_PRIVATE).also { LoraBrowse.hfMirror = it.getBoolean("hf_mirror", false) }
 
     /** Where the models come from: the repository of this phone's NPU generation ([SERVERS]). There is nothing to type in. */
     val server: String get() = Chip.detect()?.let { SERVERS[it.tag] }.orEmpty()
 
-    class Item(val path: String, val url: String, val size: Long, val sha: String, val group: String)
+    /** [extra]: edit files, or added to a pack after its first release; the model draws without it */
+    class Item(val path: String, val url: String, val size: Long, val sha: String, val group: String, val extra: Boolean = false)
     /** A named part of a pack ("DiT", "text encoder"...), for showing what a download size consists of. */
     class Group(val id: String, val name: String)
     /** Something the user can tick: a model (at least one is needed to generate) or an option. */
@@ -65,7 +66,7 @@ class Models(private val ctx: Context) {
     private fun groups(a: org.json.JSONArray) = (0 until a.length()).map { a.getJSONObject(it).let { o -> Group(o.getString("g"), tr(o.getString("name"), o.optString("name_ko", o.getString("name")))) } }
 
     /** Every pack the server offers, from the manifest saved by the last fetch. */
-    fun offered(): List<Pack> = (manifest()?.getJSONArray("packs")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).let { o ->
+    fun offered(): List<Pack> = (manifest()?.let { packObjs(it, LEVEL) }?.let { a -> a.map { it.let { o ->
         Pack(o.getString("id"), tr(o.getString("name"), o.optString("name_ko", o.getString("name"))), o.optString("kind") == "model", groups(o.getJSONArray("groups"))) } }.sortedBy { if (it.id == "yue") 1 else 0 } } ?: emptyList())  // the song model after the image models
         // a cut-down v73 (Chip.SMALL73): Anima and the options that run on the CPU, no other model and no upscaler (laid out for 8 MB)
         .filter { p -> Chip.detect()?.animaOnly != true || p.id == "anima" || (!p.isModel && p.id != "upscale") }
@@ -74,12 +75,18 @@ class Models(private val ctx: Context) {
         // 8s Gen 4 and 8s Gen 3 run on the int8-only path: SDXL stopped the DSP there (forced test on 8 Gen 2), the upscaler and
         // the song model were not run on it, so they stay off until they are
         .filter { p -> Chip.detect()?.noFp16 != true || (!p.id.startsWith("sdxl") && p.id != "upscale" && p.id != "yue") }
+    /** the pack's one weight format when it comes in no other ("fmt" of a "packs2" entry) */
+    private fun oneFmt(id: String): String? = manifest()?.let { packObjs(it, LEVEL) }?.firstOrNull { it.getString("id") == id }?.optString("fmt")?.takeIf { it.isNotEmpty() }
     fun baseGroups(): List<Group> = manifest()?.optJSONArray("base")?.let { groups(it) } ?: emptyList()
 
-    private fun set(m: JSONObject, name: String): List<Item> {
+    private fun set(m: JSONObject, name: String, extra: Boolean = false): List<Item> {
         val a = m.getJSONObject("sets").optJSONArray(name) ?: return emptyList()
-        return (0 until a.length()).map { a.getJSONObject(it).let { o -> Item(o.getString("p"), o.optString("u", o.getString("p")), o.getLong("n"), o.getString("h"), o.optString("g")) } }
+        return (0 until a.length()).map { a.getJSONObject(it).let { o -> Item(o.getString("p"), o.optString("u", o.getString("p")), o.getLong("n"), o.getString("h"), o.optString("g"), extra) } }
     }
+    /** [base] with the files of [over] in the places they share */
+    private fun laid(base: List<Item>, over: List<Item>) = if (over.isEmpty()) base else over.map { it.path }.toSet().let { r -> base.filter { it.path !in r } + over }
+    /** what was added to a pack after its first release (the sets "<pack>~add...", with "~te8" for the Q8 encoder's): fetched with it, but not asked for before it draws */
+    private fun added(m: JSONObject, id: String): List<Item> = ADD.flatMap { a -> laid(set(m, "$id~$a", true), if (teFmt(id) == "q8") set(m, "$id~$a~te8", true) else emptyList()) }
 
     /** The files one pack needs on this chip, without the shared base (and without its image model when kept without one). */
     fun filesOf(id: String, chip: Chip): List<Item> = allFilesOf(id, chip).filter { hasBase(id) || !isBase(it) }
@@ -98,30 +105,33 @@ class Models(private val ctx: Context) {
         // (a format the version has no set for, e.g. Q4: the version is left out, so no fp16 blocks sit under Q4's format.txt)
         val vv = vt?.let { t -> val base = set(m, "$id~$t"); val f = fmt(id); val q = if (f == "f16") emptyList() else set(m, "$id~$t~$f")
             if (f != "f16" && q.isEmpty()) emptyList() else if (q.isEmpty()) base else q.map { it.path }.toSet().let { r -> base.filter { it.path !in r } + q } }.orEmpty()
-        (if (vv.isEmpty()) withFmt else vv.map { it.path }.toSet().let { r -> withFmt.filter { it.path !in r } + vv }) + (if (editOn(id)) set(m, "$id~edit") else emptyList())
+        (if (vv.isEmpty()) withFmt else vv.map { it.path }.toSet().let { r -> withFmt.filter { it.path !in r } + vv }) + (if (editOn(id)) editFiles(id) else emptyList()) + added(m, id)
     } ?: emptyList()
 
     /** The versions of a pack's built-in model: its own first (Anima: Turbo 1.1), then each "<pack>~v<n>" set of the manifest (v10 = 1.0, v12 = 1.2) */
     fun versions(id: String): List<String> = listOf(if (id == "anima") "1.1" else "") + (manifest()?.getJSONObject("sets")?.keys()?.asSequence()
-        ?.mapNotNull { Regex("^" + Regex.escape(id) + "~v(\\d)(\\d+)$").find(it)?.let { r -> r.groupValues[1] + "." + r.groupValues[2] } }?.toList()?.sorted() ?: emptyList())
+        ?.mapNotNull { Regex("^" + Regex.escape(id) + "~v(\\d)(\\d+[a-z]?)$").find(it)?.let { r -> r.groupValues[1] + "." + r.groupValues[2] } }?.toList()?.sorted() ?: emptyList())
     fun ver(id: String): String = prefs.getString("ver_$id", null)?.takeIf { it in versions(id) } ?: versions(id).first()
     fun setVer(id: String, v: String) { prefs.edit().putString("ver_$id", v).apply() }
 
-    /** A model's optional edit files (the manifest set "<pack>~edit": Krea 2's vision tower), ticked in its breakdown; off by default */
-    fun hasEdit(id: String) = manifest()?.getJSONObject("sets")?.has("$id~edit") == true
+    /** A model's optional edit files (the manifest set "<pack>~edit2", with "~i8" for its INT8 copy and "~te8" for the part that must match a Q8 encoder; Krea 2: Mage-Flow and the
+     *  vision tower), ticked in its breakdown; off by default. "<pack>~edit" was 0.12's name and is not used: those versions could fetch the files but not run them */
+    private fun editSet(m: JSONObject, id: String): String? = EDIT.filter { it != "edit3" || Chip.detect()?.noFp16 != true }.map { "$id~$it" }.firstOrNull { m.getJSONObject("sets").has(it) }
+    fun hasEdit(id: String) = manifest()?.let { editSet(it, id) } != null
     fun editOn(id: String) = prefs.getBoolean("edit_$id", false) && hasEdit(id)
     fun setEdit(id: String, on: Boolean) { prefs.edit().putBoolean("edit_$id", on).apply() }
-    fun editFiles(id: String): List<Item> = manifest()?.let { set(it, "$id~edit") } ?: emptyList()
+    fun editFiles(id: String): List<Item> = manifest()?.let { m -> editSet(m, id)?.let { n -> laid(laid(set(m, n, true), if (fmt(id) == "f16") emptyList() else set(m, "$n~i8", true)), if (teFmt(id) == "q8") set(m, "$n~te8", true) else emptyList()) } } ?: emptyList()
 
     /** The weight formats a model pack comes in: "f16" (as made, the default) and the sets "<pack>~i8" / "<pack>~q4" of the manifest,
      *  each replacing the image model's block files (and adding format.txt, which the engine reads: none = fp16). INT8 took Q8's place
      *  (0.11.0): a "<pack>~q8" set still in the manifest is offered only to a phone that has it, so it stays whole until it changes */
     fun formats(id: String): List<String> = manifest()?.getJSONObject("sets")?.let { s ->
+        oneFmt(id)?.let { return@let listOf(it) }
         if (Chip.detect()?.noFp16 == true && s.has("$id~i8")) return@let listOf("i8")
         listOf("f16") + listOf("i8", "q4").filter { s.has("$id~$it") } + listOf("q8").filter { s.has("$id~$it") && prefs.getString("fmt_have_$id", "f16") == "q8" } } ?: listOf("f16")
     fun fmt(id: String): String {
         val fmts = formats(id)
-        val def = if (Chip.detect()?.noFp16 == true && "i8" in fmts) "i8" else "f16"
+        val def = if (Chip.detect()?.noFp16 == true && "i8" in fmts || "f16" !in fmts) fmts[0] else "f16"
         return prefs.getString("fmt_$id", def)!!.takeIf { it in fmts } ?: def
     }
     fun setFmt(id: String, f: String) { prefs.edit().putString("fmt_$id", f).apply() }
@@ -153,20 +163,20 @@ class Models(private val ctx: Context) {
         for (id in ids) {
             val have = prefs.getString("fmt_have_$id", "f16")!!; val want = fmt(id)
             if (have == want) continue
-            listOf("q8", "q4", "i8").flatMap { set(m, "$id~$it") }.map { it.path }.toSet().forEach { File(root, it).delete(); File(root, "$it.part").delete() }
+            (listOf("q8", "q4", "i8").flatMap { set(m, "$id~$it") } + EDIT.flatMap { set(m, "$id~$it~i8") }).map { it.path }.toSet().forEach { File(root, it).delete(); File(root, "$it.part").delete() }
             prefs.edit().putString("fmt_have_$id", want).apply(); Logs.add("weight format $id: $have -> $want")
         }
         for (id in ids) {
             val have = prefs.getString("tfmt_have_$id", "f16")!!; val want = teFmt(id)
             if (have == want) continue
-            set(m, "$id~te8").map { it.path }.forEach { File(root, it).delete(); File(root, "$it.part").delete() }
+            (set(m, "$id~te8") + EDIT.flatMap { set(m, "$id~$it~te8") }).map { it.path }.forEach { File(root, it).delete(); File(root, "$it.part").delete() }
             prefs.edit().putString("tfmt_have_$id", want).apply(); Logs.add("encoder format $id: $have -> $want")
         }
     }
     fun baseFiles(chip: Chip): List<Item> = manifest()?.let { set(it, "base") + set(it, "base@${chip.tag}") } ?: emptyList()
 
     /** Everything the chosen packs need. */
-    fun needed(chip: Chip, ids: Set<String> = chosen): List<Item> = baseFiles(chip) + ids.flatMap { filesOf(it, chip) }
+    fun needed(chip: Chip, ids: Set<String> = chosen): List<Item> = (baseFiles(chip) + ids.flatMap { filesOf(it, chip) }).distinctBy { it.path }     // two packs may share an encoder: fetched twice at a time, both wrote one .part
 
     /** Present with the right size (the hash was checked when it was renamed into place). */
     fun missing(items: List<Item>) = items.filter { File(root, it.path).length() != it.size }
@@ -174,7 +184,7 @@ class Models(private val ctx: Context) {
     /** The chosen packs that are completely on the phone (with the base). */
     fun installed(chip: Chip): List<Pack> {
         if (manifest() == null || missing(baseFiles(chip)).isNotEmpty()) return emptyList()
-        return offered().filter { it.id in chosen && filesOf(it.id, chip).let { f -> f.isNotEmpty() && missing(f).isEmpty() } }
+        return offered().filter { it.id in chosen && filesOf(it.id, chip).filter { f -> !f.extra }.let { f -> f.isNotEmpty() && missing(f).isEmpty() } }
     }
     fun has(id: String, chip: Chip) = installed(chip).any { it.id == id }
 
@@ -282,9 +292,24 @@ class Models(private val ctx: Context) {
 
     companion object {
         private const val DOWNLOADS = 4
+        /** the app's folder on shared storage. getExternalFilesDir can give null for a moment (storage not mounted yet, e.g. right after
+         *  the system killed the app and it starts again): ask again for up to a second, then use the folder by its fixed path if it is there. */
+        fun filesRoot(ctx: Context): File {
+            repeat(10) { ctx.getExternalFilesDir(null)?.let { return it }; Thread.sleep(100) }
+            val d = File(android.os.Environment.getExternalStorageDirectory(), "Android/data/${ctx.packageName}/files")
+            if (d.isDirectory) { android.util.Log.w("Kroma", "external files dir: null, using $d"); return d }
+            throw IllegalStateException(ctx.getString(R.string.storage_unavailable))
+        }
         /** where manifest.json is, per NPU generation (Chip.tag): the engine's files are the same for every chip, so one shared repository
          *  (Kroma-Shared, VAE, filter, tokenizers, translation) whose manifest points at each model's own repository. 8 Gen 1 is not supported. */
         private const val HUB = "https://huggingface.co/Pixfanthav/Kroma-Shared/resolve/main"
+        /** which of the list's "packs2" this app can run: an entry's "min" is at most this (13: 0.13, 100: 1.0) */
+        const val LEVEL = 13
+        private val EDIT = listOf("edit2")
+        private val ADD = listOf("add")
+        /** the packs of a manifest: "packs", which every version reads, then the "packs2" entries for this [level] */
+        internal fun packObjs(m: JSONObject, level: Int): List<JSONObject> = listOf("packs", "packs2").flatMap { k -> m.optJSONArray(k)?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i) } } ?: emptyList() }
+            .filter { it.optInt("min", 0) <= level }
         val SERVERS = mapOf("8gen1" to "", "8gen2" to HUB, "8gen3" to HUB, "8elite" to HUB, "8elite_gen5" to HUB)
     }
 }

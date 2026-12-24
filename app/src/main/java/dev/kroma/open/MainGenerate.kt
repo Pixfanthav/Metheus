@@ -42,11 +42,11 @@ import dev.kroma.open.MainActivity.Companion.modelName
 /* MainActivity: making pictures and videos, and what happens to them after */
 
 /** paint the inpaint mask over the start picture (at most 1024 a side; the mask is placed in the frame with the picture) */
-internal fun MainActivity.maskDialog() {
-    val src = android.graphics.BitmapFactory.decodeFile(imgStart().absolutePath) ?: return
+internal fun MainActivity.maskDialog(from: File = imgStart(), to: File = imgMask(), hintId: Int = R.string.paint_over_what_to_redraw) {
+    val src = android.graphics.BitmapFactory.decodeFile(from.absolutePath) ?: return
     val k = minOf(1f, 1024f / maxOf(src.width, src.height))
     val pic = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(src, Math.round(src.width * k), Math.round(src.height * k), true).also { src.recycle() } else src
-    val old = imgMask().takeIf { it.isFile }?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
+    val old = to.takeIf { it.isFile }?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
     val mask = android.graphics.Bitmap.createBitmap(pic.width, pic.height, android.graphics.Bitmap.Config.ARGB_8888).also { m ->
         val c = android.graphics.Canvas(m); c.drawColor(android.graphics.Color.BLACK)
         old?.let { c.drawBitmap(it, null, android.graphics.Rect(0, 0, m.width, m.height), null); it.recycle() } }
@@ -60,7 +60,7 @@ internal fun MainActivity.maskDialog() {
     eraseB = button("") { mv.erase = !mv.erase; labels() }
     labels()
     // tap to select (PointSelect: MobileSAM when its files are in, else a colour fill); the eraser takes a selection back out
-    val hint = note(tr(R.string.paint_over_what_to_redraw))
+    val hint = note(tr(hintId))
     var sel: PointSelect? = null; var ready = false
     // the model reads the picture as soon as the window opens (a second or more on the CPU), so a tap is ready by the time it comes
     PointSelect(models.root, pic).takeIf { it.usesModel }?.let { s -> s.colourOnly = prefs.getBoolean("point_colour", false); sel = s; thread { s.prepare { Logs.add(it) }; ready = true
@@ -68,7 +68,7 @@ internal fun MainActivity.maskDialog() {
     lateinit var pointB: Button
     fun pointLabel() { pointB.text = tr(R.string.point_select) + if (mv.onTap != null) " ✓" else "" }
     pointB = button("") {
-        if (mv.onTap != null) { mv.onTap = null; hint.text = tr(R.string.paint_over_what_to_redraw); pointLabel(); return@button }
+        if (mv.onTap != null) { mv.onTap = null; hint.text = tr(hintId); pointLabel(); return@button }
         mv.onTap = { x, y -> if (ready) sel?.let { s -> thread { val m = s.select(x, y); runOnUiThread { mv.apply(m) } } } }
         pointLabel()
         if (sel == null) {
@@ -82,19 +82,21 @@ internal fun MainActivity.maskDialog() {
     // named, with a line on what each picks (two bare chips said nothing); without the model, which way it picks and why
     val colourPref = prefs.getBoolean("point_colour", false)
     val samIn = File(models.root, "sam/encoder.onnx").isFile
+    val samGet = if (samIn) emptyList() else chip?.let { c -> models.baseFiles(c).filter { it.path.startsWith("sam/") } } ?: emptyList()
     val modeNote = note(tr(if (!samIn) R.string.point_no_sam else if (colourPref) R.string.point_how_colour else R.string.point_how_thing), 12f)
     val modeRow = if (samIn) chips(listOf(tr(R.string.point_by_thing), tr(R.string.point_by_colour)), if (colourPref) 1 else 0, quiet = true) {
         prefs.edit().putBoolean("point_colour", it == 1).apply(); sel?.colourOnly = it == 1
         modeNote.text = tr(if (it == 1) R.string.point_how_colour else R.string.point_how_thing) }.first else null
     val box = column(*listOfNotNull(hint, mv,
-        line(sizeB, eraseB, button(tr(R.string.clear)) { mv.clear() }), pointB, modeRow, modeNote).toTypedArray())
+        line(sizeB, eraseB, button(tr(R.string.clear)) { mv.clear() }), pointB, modeRow, modeNote, if (samGet.isEmpty()) null else button(tr(R.string.download, "MobileSAM")) { offerFiles("MobileSAM", samGet) {} }).toTypedArray())
+    (mv.layoutParams as LinearLayout.LayoutParams).weight = 1f          // a tall picture gives way to the rows under it, not they to it
     val dlg = AlertDialog.Builder(this).setView(box)
         .setPositiveButton("OK") { _, _ ->
             val px = IntArray(mask.width * mask.height).also { mask.getPixels(it, 0, mask.width, 0, 0, mask.width, mask.height) }
-            if (px.none { android.graphics.Color.red(it) > 8 }) imgMask().delete()
-            else imgMask().outputStream().use { mask.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            if (px.none { android.graphics.Color.red(it) > 8 }) to.delete()
+            else to.outputStream().use { mask.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             route() }
-        .setNeutralButton(tr(R.string.no_mask)) { _, _ -> imgMask().delete(); route() }
+        .setNeutralButton(tr(R.string.no_mask)) { _, _ -> to.delete(); route() }
         .setNegativeButton(tr(R.string.cancel), null).show()
     dlg.setOnDismissListener { sel?.close() }
     dlg.window?.setBackgroundDrawable(round(CARD, 20))
@@ -109,11 +111,15 @@ internal fun MainActivity.sizeOf(model: String, ratio: Int): Pair<Int, Int> {
     if (!sizeScalable(model)) return w0 to h0
     return fitArea(w0, h0, sizeCap(model)).let { if (model == "sdxl") sdxlFit(it) else it }
 }
-/** The largest area a model takes: Krea by its weights and the phone ([kreaCap]), Anima its [AnimaGen.maxTokens], Z-Image 1408x1408 with 4 MB of VTCM, the others 2048x2048. */
+/** models given the prompt as written (the translate button still works for them) */
+private val NO_AUTO_TRANSLATE = setOf("yue", "krea", "klein", "klein9", "zimage", "moss", "mage")
+
+/** The largest area a model takes: Krea by its weights and the phone ([kreaCap]), Anima its [AnimaGen.maxTokens], Z-Image and MOSS 1408x1408 with 4 MB of VTCM, the others 2048x2048. */
 internal fun MainActivity.sizeCap(model: String) = when (model) { "krea" -> kreaCap()
     "sdxl" -> 1024.0 * 1536      // its activation buffers (and 1.5 MP is past what SDXL was trained for)
+    "mage" -> 1088.0 * 1088      // with one reference; more of them make it smaller (MageGen.fit)
     "anima" -> AnimaGen.budget(File(models.root, "anima_bundle")) * 256.0     // its blocks' token rows (16x16 pixels each)
-    "zimage" -> if (Chip.detect()?.smallVtcm == true) 1408.0 * 1408 else 2048.0 * 2048     // 4 MB of VTCM: the INT8 attention's row bound
+    "zimage", "moss" -> if (Chip.detect()?.smallVtcm == true) 1408.0 * 1408 else 2048.0 * 2048     // 4 MB of VTCM: the INT8 attention's row bound (MOSS: 1664 failed on the first step)
     else -> 2048.0 * 2048 }
 /** Krea's largest area (the DSP's 3.3 GB address space and the VTCM): fp16 blocks 1536 x 1536 (2.6 GB, a LoRA still fits),
  *  INT8 / Q8 / Q4 2048 x 2048 (2.5 GB) on a phone with more than 8 GB of RAM (1536 x 1536 with 8 GB or less: 0.8 GB more on the host),
@@ -147,7 +153,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
     if (!hasAnyModel()) { status(tr(R.string.no_model_on_this_phone_yet_2)); return }
     val count = jobs.size
     running = true; stopRequested = false; graphView?.locked = true; Engine.abort(false)
-    songs.pause()
+    songs.pause(); runFiles.clear()
     goBtn.text = tr(R.string.stop); extraBtns.forEach { it.isEnabled = false }; trashBtn?.isEnabled = false; buttons()
     Logs.run("generate ${jobs.size} picture(s)"); Logs.add("memory ${availMb()}MB available")
     // which build made it and on what: a report then says by itself which app and engine libraries ran
@@ -174,6 +180,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
             val qtok = QwenTok(File(root, "tok"))
             val trDone = HashMap<String, String>(); trSource = null; trText = null
             for (k in 0 until count) {
+                scoutTake()
                 if (stopRequested) break
                 // a picture costs several percent of battery, and a phone charging from a computer's USB port loses
                 // more than it gains: a run of pictures stops itself before the phone does
@@ -182,10 +189,12 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                     status(tr(R.string.battery_at_stopped_charge_the, bat)); break }
                 val (prompt0, steps, seedIn, w, h) = jobs[k]
                 // a prompt in Korean, Japanese, Chinese or Russian goes to the model in English (Translator: PLaMo), once a run,
-                // unless that is turned off in the settings
-                val prompt = if (jobs[k].model == "yue" || !prefs.getBoolean("auto_translate", true) || Translator.lang(prompt0) == null) prompt0 else trDone.getOrPut(prompt0) {
+                // unless that is turned off in the settings. Not for the models whose text encoder is a Qwen (Krea 2, Klein, Z-Image):
+                // they read those languages themselves, and the translation lost words ("standing" gone, a figure drawn lying down)
+                val mage = mageEdits(jobs[k].model) && imgRefs().isNotEmpty()       // its encoder reads those languages itself
+                val prompt = if (mage || jobs[k].model in NO_AUTO_TRANSLATE || !prefs.getBoolean("auto_translate", true) || Translator.lang(prompt0) == null) prompt0 else trDone.getOrPut(prompt0) {
                     status(tr(R.string.translating_the_prompt_plamo))
-                    val en = Translator.translate(this, root, prompt0, Logs::add)?.also { trSource = prompt0; trText = it }
+                    val en = Translator.translate(this, root, prompt0, log = Logs::add)?.also { trSource = prompt0; trText = it }
                     // the tag models (Anima, SDXL): the translation's short items snapped to real Danbooru tags (TagSnap: EmbeddingGemma)
                     if (en != null && (jobs[k].model == "anima" || jobs[k].model == "sdxl")) TagSnap.snap(root, en, Logs::add) else en ?: prompt0 }
                 if (prompt !== prompt0) Safety.refuse(prompt, jobs[k].model)?.let { Logs.add("translated prompt refused by the filter"); status(it); break }
@@ -195,6 +204,8 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 Logs.add("gen ${jobs[k].model} ${w}x$h steps $steps seed $seed (${k + 1}/$count) · weights ${weightFmt(jobs[k].model)} · encoder ${encFmt(jobs[k].model)}" +
                     (Advanced.custom(jobs[k].model).takeIf { Custom.isFineTune(root, jobs[k].model) }?.let { " · fine-tune $it" } ?: "")); stepNow = -1; stepsNow = steps; runLoras = jobs[k].loras
                 if (jobs[k].model == "yue") { if (makeSong(root, prompt, seed, k, count, tRun)) made++; continue }
+                if (mage) { val rs = imgRefs().mapNotNull { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
+                    if (makeMage(root, qtok, prompt, seed, w, h, rs, k, count, tRun, jobs[k].model)) made++; continue }
                 if (jobs[k].model == "klein" || jobs[k].model == "klein9") { if (makeKlein(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras, jobs[k].model)) made++; continue }
                 if (jobs[k].model == "zimage") { if (makeZImage(root, qtok, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
                 if (jobs[k].model == "sdxl") { if (makeSdxl(root, prompt, steps, seed, w, h, k, count, tRun, jobs[k].loras)) made++; continue }
@@ -220,13 +231,15 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 // Krea 2 edit: the start pictures are references (up to 3) instead of img2img's start
                 val kEdit = !anima && editMode("krea")
                 val kRefs = if (kEdit) imgRefs().mapNotNull { android.graphics.BitmapFactory.decodeFile(it.absolutePath) } else emptyList()
+                // Krea 2's edit place: Mage-Flow Edit-Turbo when its files are here (MageGen)
+                if (kEdit && kRefs.isNotEmpty() && MageGen.present(root)) { if (makeMage(root, qtok, prompt, seed, w, h, kRefs, k, count, tRun)) made++; continue }
                 val kg = if (anima) null else KreaGen(root, models.bundle, { Logs.add(it) }, { status(it) }, { stopRequested }, w, h, lora, pct, loraSet, kRefs)
                 val key = "$w x $h " + sel.joinToString("+") { "${it.first.name}:${it.second}" }
                 if (!anima || key != agKey) { agKept?.close(); agKept = null }
                 val ag = if (!anima) null else agKept ?: AnimaGen(root, File(root, "anima_bundle"), { Logs.add(it) }, { status(it) }, { stopRequested }, w, h,
                     lora?.let { status(tr(R.string.preparing_the_lora)); LoraImport.activateAnima(it, File(root, "lora/anima/.active"), pct) }, loraSet = loraSet).also { agKept = it; agKey = key }
                 val t0 = System.currentTimeMillis(); var t1 = t0; var d1 = -1
-                val preview = { x0: FloatArray -> runCatching { KreaGen.preview(x0, h / 8, w / 8) }.getOrNull()?.let { b -> runOnUiThread { img.setImageBitmap(b) }; graphView?.picture = b }; Unit }
+                val preview = { x0: FloatArray -> runCatching { KreaGen.preview(x0, h / 8, w / 8) }.getOrNull()?.let { b -> showPreview(b) }; Unit }
                 // the bar and the status move with every block, not once a
                 // step: a Krea step is over a minute
                 var run0 = 0          // img2img starts part way: the bar counts the steps that run
@@ -264,6 +277,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 run0 = from
                 val x = if (anima) ag!!.generate(prompt, qtok, steps, seed, preview, onUnit, Advanced.tuning("anima"), init, from, mask) { _, _ -> }
                         else kg!!.generate(prompt, qtok, steps, seed, preview, onUnit, init, from, mask, Advanced.tuning("krea").takeIf { Advanced.on }) { _, _ -> }
+                if (scout?.cut == true) continue           // only its composition was asked for
                 val doneSteps = ag?.doneSteps ?: kg!!.doneSteps
                 // a stopped run keeps the denoised estimate once it is past half way; earlier it is still a blur
                 val xs = if (!stopRequested) x else (ag?.lastX0 ?: kg?.lastX0)?.takeIf { doneSteps * 2 >= steps }
@@ -298,6 +312,7 @@ internal fun MainActivity.generate(jobs: List<Job>) {
                 if (chip?.animaOnly == true || chip?.noFp16 == true) prefs.getInt("log_asks", 0).let { n -> if (n < 2) { prefs.edit().putInt("log_asks", n + 1).apply(); runOnUiThread { askTv.visibility = View.VISIBLE } } }
                 status(tr(R.string.done_in_seed, hhmm1(System.currentTimeMillis() - tRun), seed) + trNote() + if (pending.isEmpty()) "" else "\n" + tr(R.string.not_saved_yet))
             }
+            scoutTake()
         } catch (e: InterruptedException) {
             status(tr(R.string.stopped))
         } catch (e: Throwable) {
@@ -310,8 +325,11 @@ internal fun MainActivity.generate(jobs: List<Job>) {
             apiTask?.let { t -> if (t.png == null && t.err == null) t.err = if (stopRequested) "stopped" else "no picture (filtered, or an error: see Metheus's screen)"; apiTask = null; t.latch.countDown() }
             GenService.stop(this, if (made > 0) tr(if (prefs.getBoolean("auto_save", false)) R.string.picture_s_saved else R.string.picture_s_ready, made) else null)
             runOnUiThread { val then = afterRun; afterRun = null; if (made > 0 && !stopRequested) then?.let { ticker.post { it() } }
+                // every picture of the run x2, when the settings ask for it (a graph has its own node for that)
+                if (then == null && graph == null && !stopRequested && prefs.getBoolean("auto_upscale", false) && models.has("upscale", chip!!))
+                    synchronized(runFiles) { runFiles.toList() }.takeIf { it.isNotEmpty() }?.let { l -> ticker.post { upscale(l) } }
                 running = false; graphView?.let { if (it.active != "upscale") { it.active = null; it.progress = -1f; it.locked = false } }; goBtn.text = tr(R.string.generate); bar.visibility = View.INVISIBLE; lockTv.visibility = View.GONE; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                buttons(); showMemory() }
+                buttons(); showMemory(); scout?.let { s -> scout = null; scoutDone(s) } }
         }
     }
 }
@@ -336,7 +354,7 @@ internal fun MainActivity.makeKlein(root: File, qtok: QwenTok, prompt: String, s
         val ids = KleinGen.promptIds(qtok, prompt); val ctx = g.context(File(b, "kte"), ids)
         val negIds = if (tune.usesCfg) KleinGen.promptIds(qtok, tune.negative) else null; val negCtx = negIds?.let { g.context(File(b, "kte"), it) }
         Logs.add("  text ${ids.size} tokens · ${(System.currentTimeMillis() - t0) / 1000.0}s · " + ctx.let { c -> var bad = 0; var mx = 0f; for (v in c) { if (!v.isFinite()) bad++ else if (kotlin.math.abs(v) > mx) mx = kotlin.math.abs(v) }; "ctx max|x| %.2f · NaN/inf $bad of ${c.size}".format(mx) })
-        val preview = { x: FloatArray -> runCatching { MossGen.preview(x, gh, gw) }.getOrNull()?.let { p -> runOnUiThread { img.setImageBitmap(p) }; graphView?.picture = p }; Unit }
+        val preview = { x: FloatArray -> runCatching { MossGen.preview(x, gh, gw) }.getOrNull()?.let { p -> showPreview(p) }; Unit }
         val nb = g.blocks; val total = steps * nb
         // the start pictures: references to edit (the prompt says what to change), or img2img's one start picture (the chip under it)
         // the reference pictures share about a megapixel (their tokens join the picture's in every attention)
@@ -387,6 +405,7 @@ internal fun MainActivity.makeZImage(root: File, qtok: QwenTok, prompt: String, 
     status(tr(R.string.preparing))
     // a fine-tune or the INT8 copy (custom/<name>/engine) in place of the bundle's blocks; the text encoder and the VAE stay the bundle's
     val eng = Custom.engineDir(root, "zimage")?.also { Logs.add("  model: ${it.parentFile?.name}") } ?: File(b, "engine")
+    val tune = Advanced.tuning("zimage")
     val x0 = ZImageGen(eng, w, h) { Logs.add(it) }.use { g ->
         // the LoRAs run as they are in the engine, nothing baked
         val mine = loras.mapNotNull { (n, p) -> File(root, "lora/zimage/$n").takeIf { it.isDirectory }?.let { it to p / 100f } }
@@ -394,14 +413,20 @@ internal fun MainActivity.makeZImage(root: File, qtok: QwenTok, prompt: String, 
         val t0 = System.currentTimeMillis()
         val ids = ZImageGen.promptIds(qtok, prompt); val hid = g.encode(File(b, "kte"), ids)
         Logs.add("  text ${ids.size} tokens · ${(System.currentTimeMillis() - t0) / 1000.0}s · " + hid.let { c -> var bad = 0; var mx = 0f; for (v in c) { if (!v.isFinite()) bad++ else if (kotlin.math.abs(v) > mx) mx = kotlin.math.abs(v) }; "max|x| %.2f · NaN/inf $bad of ${c.size}".format(mx) })
-        val preview = { x: FloatArray -> runCatching { ZImageGen.preview(x, w, h) }.getOrNull()?.let { p -> runOnUiThread { img.setImageBitmap(p) }; graphView?.picture = p }; Unit }
-        val nb = 32; val total = steps * nb
-        g.generate(hid, ids.size, seed, steps, { stopRequested }, preview) { i, u ->
-            stepNow = i; stepsNow = steps
+        val preview = { x: FloatArray -> runCatching { ZImageGen.preview(x, w, h) }.getOrNull()?.let { p -> showPreview(p) }; Unit }
+        // the extended settings: a sampler, a schedule, shift and CFG (with the negative) of the user's; off, the release's own sigmas
+        val sig = if (!Advanced.on) ZImageGen.sigmas(steps) else Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler)
+        val n = sig.size - 1
+        val negIds = if (tune.usesCfg) ZImageGen.promptIds(qtok, tune.negative) else null
+        val negHid = negIds?.let { g.encode(File(b, "kte"), it) }
+        if (Advanced.on) Logs.add("  $tune")
+        val nb = 32; val total = n * nb
+        g.generate(hid, ids.size, seed, sig, tune.sampler, tune.cfg.toFloat(), if (Advanced.on) tune.shift else ZImageGen.SHIFT, negHid, negIds?.size ?: 0, { stopRequested }, preview) { i, u ->
+            stepNow = i; stepsNow = n
             val done = i * nb + u
             if (d1 < 0 || done < d1) { t1 = System.currentTimeMillis(); d1 = done; runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }   // the first report seen, not done == 1: grouped reports or an img2img skip it (t1 stayed 0: millions of minutes)
             val left = if (d1 >= 0 && done > d1) (System.currentTimeMillis() - t1) * (total - done) / (done - d1) / 1000 else 0L
-            val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + tr(R.string.step_about_left, i + 1, steps, done * 100 / total, leftStr(left))
+            val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + tr(R.string.step_about_left, i + 1, n, done * 100 / total, leftStr(left))
             if (!stopRequested) status(line)
             runOnUiThread { bar.setProgress(done * 100, true) }
             if (u % 8 == 0 || u == nb) GenService.update(this, line, done, total)
@@ -414,6 +439,8 @@ internal fun MainActivity.makeZImage(root: File, qtok: QwenTok, prompt: String, 
     val meta = org.json.JSONObject().apply {
         put("model", modelName(chip!!, "zimage", weightFmt("zimage"))); put("app", "Metheus"); put("ai_generated", true)
         put("prompt", prompt); put("seed", seed); put("steps", steps); put("width", w); put("height", h)
+        if (Advanced.on) { put("sampler", tune.sampler); put("scheduler", tune.scheduler); put("cfg", tune.cfg); put("shift", tune.shift)
+            if (tune.usesCfg && tune.negative.isNotEmpty()) put("negative", tune.negative) }
     }.toString()
     if (!deliver(bmp, prompt, "kroma_$seed", meta, "zimage")) return false
     Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
@@ -499,20 +526,28 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
     val gh = h / 16; val gw = w / 16; var t1 = 0L; var d1 = -1
     runOnUiThread { bar.progress = 0; bar.isIndeterminate = true }
     status(tr(R.string.preparing))
+    // a start picture needs the VAE's encoder, which MOSS-Image's first downloads came without
+    val enc = MossGen.encoderDir(root); val dn = denoisePct(); var started = false; var refUsed = 0
+    val refP = refReady(root)
+    if ((imgStart().isFile || refP != null) && enc == null) { Logs.add("img2img: no encoder (moss_bundle/vae/fvenc.w)"); status(tr(R.string.moss_needs_encoder)); return false }
     // HaDeS-MOSS-Turbo (the default) or, chosen in extended mode, any shared sampler on the model as released
-    val tune0 = Advanced.tuning("moss"); val steps = steps0
+    // the mode off and the built-in model drawing: its turbo, whatever fine-tune is chosen for the mode (its settings are not this model's)
+    val ft = Custom.isFineTune(root, "moss"); val steps = steps0
+    val tune0 = if (!Advanced.on && !ft) Advanced.MOSS_TURBO.let { Advanced.Tuning(it.sampler, it.scheduler, it.shift.toDouble(), it.cfg.toDouble(), "") } else Advanced.tuning("moss")
+    // a fine-tune with a speed-up merged in: the turbo's settings, never its LoRA (a preset or the graph may still ask for it)
+    val merged = ft && Custom.merged(root, Advanced.custom("moss"))
     // HaDeS-MOSS-Turbo: its LoRA (moss_bundle/turbo8 or turbo4) and its fixed settings, euler / simple / shift 5 / CFG 1 (no negative)
     val turbo = tune0.sampler.startsWith("turbo")
     val turboDir = File(b, if (tune0.sampler == "turbo4") "turbo4" else "turbo8")
     val tune = if (turbo) Advanced.Tuning("euler", "simple", 5.0, 1.0, "") else tune0
-    Logs.add("moss: ${if (turbo) turboDir.name + " · " else ""}${tune.sampler}/${tune.scheduler}, shift ${tune.shift}, cfg ${tune.cfg}")
+    Logs.add("moss: ${if (merged) "speed-up merged in · " else if (turbo) turboDir.name + " · " else ""}${tune.sampler}/${tune.scheduler}, shift ${tune.shift}, cfg ${tune.cfg}")
     val x0 = MossGen(eng) { Logs.add(it) }.use { g ->
         // the turbo's pair first, the user's own after it
         val mine = loras.mapNotNull { (n, p) -> File(root, "lora/moss/$n").takeIf { it.isDirectory }?.let { it to p / 100f } }
-        val set = (if (turbo && turboDir.isDirectory) listOf(turboDir to 1f) else emptyList()) + mine
+        val set = (if (turbo && !merged && turboDir.isDirectory) listOf(turboDir to 1f) else emptyList()) + mine
         if (set.isNotEmpty()) g.loraSet = LoraSet.write(File(b, ".set.txt"), set)
         if (mine.isNotEmpty()) Logs.add("lora " + mine.joinToString(", ") { "${it.first.name} ${(it.second * 100).toInt()}" })
-        val preview = { x: FloatArray -> runCatching { MossGen.preview(x, gh, gw) }.getOrNull()?.let { p -> runOnUiThread { img.setImageBitmap(p) }; graphView?.picture = p }; Unit }
+        val preview = { x: FloatArray -> runCatching { MossGen.preview(x, gh, gw) }.getOrNull()?.let { p -> showPreview(p) }; Unit }
         // onStep gives (step, blocks done in it): the bar moves with every block
         val nb = 42; val total = steps * nb
         val onStep = { i: Int, u: Int ->
@@ -528,8 +563,23 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
         val tok = File(b, "tok"); val qte = File(b, "qte")
         val (hid, t) = MossText.hidden(qte, MossText.ids(tok, prompt)) { Logs.add(it) }
         val neg = if (tune.usesCfg) MossText.hidden(qte, MossText.ids(tok, tune.negative)) { Logs.add(it) } else null
+        // a character reference (SnapRef): read once, then every step looks at it too
+        if (refP != null) {
+            g.ref = SnapRef.open(root, g, eng, refP, set, enc!!, models.freeBytes(), { need, free -> error(tr(R.string.moss_ref_no_room, gb(need), gb(free))) }, { stopRequested }, { Logs.add(it) }) { b ->
+                if (!stopRequested) status(tr(R.string.moss_ref_reading, b * 100 / nb)) }
+            refUsed = refStrength(); g.refStrength = refUsed / 100f; Logs.add("reference: strength $refUsed%")
+            if (stopRequested) throw InterruptedException("stopped")
+        }
+        // img2img, inpaint, outpaint: as Krea 2's and Anima's (generate), through FLUX.2's VAE encoder
+        val ready = imgStart().takeIf { it.isFile }?.let { f -> status(tr(R.string.reading_the_start_image))
+            android.graphics.BitmapFactory.decodeFile(f.absolutePath)?.let { bm -> Img2Img.prepare(root, bm, w, h, imgFit(), imgMask()) { p ->
+                KleinGen.encodeStart(p, enc!!, w, h) { Logs.add(it) } ?: error("the start image could not be encoded") }.also { bm.recycle() } } }
+        val mask = ready?.mask?.let { MossGen.mask16(it, h / 8, w / 8) }
+        val from = if (ready == null || imgFit() && mask != null) 0 else Math.round(steps * (100 - dn) / 100f).coerceIn(0, steps - 1)
+        started = ready != null
+        if (ready != null) Logs.add("img2img: change $dn%, from step ${from + 1}/$steps" + (if (mask != null) ", mask ${"%.0f".format(mask.average() * 100)}%" else "") + if (imgFit()) ", fit" else "")
         g.generateFlow(hid, t, neg?.first, neg?.second ?: 0, gh, gw, seed, Sched.forSampler(tune.sampler, steps, tune.shift, tune.scheduler), tune.sampler,
-            tune.cfg.toFloat(), { stopRequested }, preview, onStep)
+            tune.cfg.toFloat(), { stopRequested }, preview, ready?.latent, from, mask, onStep)
     }
     if (stopRequested) { status(tr(R.string.stopped)); return false }
     status(tr(R.string.decoding))
@@ -538,9 +588,58 @@ internal fun MainActivity.makeMoss(root: File, prompt: String, steps0: Int, seed
     val meta = org.json.JSONObject().apply {
         put("model", modelName(chip!!, "moss", weightFmt("moss"))); put("app", "Metheus"); put("ai_generated", true)
         put("prompt", prompt); put("seed", seed); put("steps", steps); put("width", w); put("height", h)
+        if (started) put("denoise", dn / 100.0)
+        if (refUsed > 0) { put("reference", SnapRef.NAME); put("reference_strength", refUsed / 100.0) }
         Advanced.custom("moss").takeIf { Custom.isFineTune(root, "moss") }?.let { put("finetune", it) }
     }.toString()
     if (!deliver(bmp, prompt, "kroma_$seed", meta, "moss")) return false
+    Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
+    status(tr(R.string.done_in_seed, hhmm1(System.currentTimeMillis() - tRun), seed) + trNote())
+    return true
+}
+
+/** One Mage-Flow edit ([MageGen]) of the reference pictures [refs] (1 to 3) at about w x h, saved like any picture */
+internal fun MainActivity.makeMage(root: File, qtok: QwenTok, prompt: String, seed: Long, w0: Int, h0: Int, refs: List<Bitmap>, k: Int, count: Int, tRun: Long, model: String = "krea"): Boolean {
+    var t1 = 0L; var d1 = -1
+    runOnUiThread { bar.progress = 0; bar.isIndeterminate = true }
+    status(tr(R.string.preparing))
+    val steps = MageGen.STEPS; val nb = MageGen.NB; val total = steps * nb
+    val onStep = { i: Int, u: Int ->
+        stepNow = i; stepsNow = steps
+        val done = i * nb + u
+        if (d1 < 0 || done < d1) { t1 = System.currentTimeMillis(); d1 = done; runOnUiThread { bar.isIndeterminate = false; bar.max = total * 100 } }
+        val left = if (d1 >= 0 && done > d1) (System.currentTimeMillis() - t1) * (total - done) / (done - d1) / 1000 else 0L
+        val line = (if (count > 1) tr(R.string.picture, k + 1, count) else "") + tr(R.string.step_about_left, i + 1, steps, done * 100 / total, leftStr(left))
+        if (!stopRequested) status(line)
+        runOnUiThread { bar.setProgress(done * 100, true) }
+        if (u % 4 == 0 || u == nb) GenService.update(this, line, done, total)
+    }
+    // the release takes the shape of the first reference (the size chosen gives the area): other shapes stretch the references
+    val r0 = refs[0]; val ar = r0.width.toDouble() / r0.height; val area = w0.toDouble() * h0
+    val wa = maxOf(256, (Math.round(Math.sqrt(area * ar) / 16) * 16).toInt()); val ha = maxOf(256, (Math.round(Math.sqrt(area / ar) / 16) * 16).toInt())
+    var w = wa; var h = ha
+    val x = MageGen(root) { Logs.add(it) }.use { g ->
+        // the vision tower gets the references Pillow-bicubic to a long edge of 384, as the release does (the area resize moved its rows ~60 %)
+        val vis = KreaEdit.vision(root, refs.map { Bicubic.capLongEdge(it, 384) }) { Logs.add(it) }
+        val p = g.prompt(qtok, prompt, vis)
+        MageGen.fit(wa, ha, refs.size, (p.rows + 63) / 64 * 64, MageGen.rowCap(chip)).let { (fw, fh) -> w = fw; h = fh }
+        if (w != w0 || h != h0) Logs.add("  mage: ${w0}x$h0 -> ${w}x$h (the first reference's shape, the rows the engine takes here)")
+        if (stopRequested) return@use null
+        val tVae = System.currentTimeMillis()
+        val lat = refs.map { g.encodeRef(it, w, h) }
+        Logs.add("  mage: ${refs.size} reference(s) encoded · ${System.currentTimeMillis() - tVae} ms")
+        val txt = g.encode(p)
+        val t = g.generate(txt, p.rows, lat, h / 16, w / 16, seed, { stopRequested }, onStep) ?: return@use null
+        status(tr(R.string.decoding)); val td = System.currentTimeMillis()
+        g.decode(t, h / 16, w / 16).also { Logs.add("  vae ${System.currentTimeMillis() - td}ms") }
+    }
+    if (stopRequested || x == null) { status(tr(R.string.stopped)); return false }
+    val meta = org.json.JSONObject().apply {
+        put("model", "Mage-Flow Edit-Turbo"); put("app", "Metheus"); put("ai_generated", true)
+        put("prompt", prompt); put("seed", seed); put("steps", steps); put("width", w); put("height", h); put("references", refs.size)
+    }.toString()
+    runLoras = emptyList()        // none are used here
+    if (!deliver(x, prompt, "kroma_$seed", meta, model)) return false
     Logs.add("done in ${hhmm1(System.currentTimeMillis() - tRun)}")
     status(tr(R.string.done_in_seed, hhmm1(System.currentTimeMillis() - tRun), seed) + trNote())
     return true
@@ -617,15 +716,20 @@ internal fun MainActivity.makeSong(root: File, prompt: String, seed: Long, k: In
 /** "Translated by PLaMo" and the translation, under the run's result (PLaMo's license asks for it to be shown), or nothing */
 internal fun MainActivity.trNote(): String = trText?.let { "\n" + tr(R.string.translated_by_plamo_s).format(it) } ?: ""
 /** The content filter between a finished picture and the user. True when the picture was shown and saved as is. */
-internal fun MainActivity.deliver(bmp: Bitmap, prompt: String, name: String, meta0: String, model: String): Boolean {
+internal fun MainActivity.deliver(bmp0: Bitmap, prompt: String, name: String, meta0: String, model: String): Boolean {
+    // a start picture cut from a larger one with "put back" on: the result goes back into its place in that picture (Stitch)
+    val usedStart = apiTask == null && model != "yue" && (!noStart(model) || editMode(model)) && imgStart().isFile &&
+        (!editMode(model) || imgRefs().size == 1)
+    val stitched = if (usedStart) Stitch.onto(cacheDir, imgStart(), bmp0, imgFit() && !editMode(model) && !model.startsWith("klein")) { Logs.add(it) } else null
+    val bmp = stitched ?: bmp0
     // the picture's text keeps the prompt as written too, and who translated it
     val meta1 = trSource?.let { src -> runCatching { org.json.JSONObject(meta0).put("prompt_original", src).put("translated_by", "PLaMo 3 Translate 0.8B").toString() }.getOrNull() } ?: meta0
     // the model's id and the LoRAs on it, for reading the settings back from the picture (applyPictureMeta)
     // the time and the battery's temperature over this picture, for the viewer's information panel (GenStats)
     // a fine-tune: the model is the family alone ("Anima"), not the built-in model's full name ("Anima Turbo 1.1 ..."), which it is not
-    val meta = runCatching { org.json.JSONObject(meta1).apply { put("model_id", model); if (optString("finetune").isNotEmpty()) put("model", ModelKind.family(model))
+    val meta = runCatching { org.json.JSONObject(meta1).apply { put("model_id", model); if (stitched != null) put("put_back", true); if (optString("finetune").isNotEmpty()) put("model", ModelKind.family(model))
         GenStats.take(this@deliver)?.let { put("gen", it) }
-        fixedPrompt(model).takeIf { it.isNotEmpty() }?.let { put("fixed_prompt", it) }
+        fixedPrompt(model).takeIf { it.isNotEmpty() && !has("references") }?.let { put("fixed_prompt", it) }
         (runLoras ?: loraList(model)).takeIf { it.isNotEmpty() }?.let { l -> put("loras", org.json.JSONArray().also { a -> l.forEach { (n, p) -> a.put(org.json.JSONObject().put("name", n).put("pct", p)) } }) } }.toString() }.getOrDefault(meta1)
     // an adult who turned adult content on, and a prompt with no word for a minor: the picture is shown whatever the classifier says,
     // so it is not asked. With a minor's word it still runs: a flagged picture is discarded then, for everyone
@@ -652,7 +756,7 @@ internal fun MainActivity.deliver(bmp: Bitmap, prompt: String, name: String, met
         }
     }
     val f = keep(bmp, name, meta)
-    blurred = null
+    blurred = null; if (apiTask == null) runFiles.add(f)
     apiTask?.let { t -> t.png = runCatching { f.readBytes() }.getOrNull(); t.seed = lastSeed ?: 0L; t.w = bmp.width; t.h = bmp.height }
     runOnUiThread { img.setImageBitmap(bmp); lastBitmap = bmp; lastFile = f; lastMeta = meta; addShot(f, meta); if (!running) buttons() }
     graphView?.let { it.picture = bmp; it.active = if (afterRun != null) "upscale" else null; it.progress = -1f }
@@ -746,7 +850,7 @@ internal fun MainActivity.showShot(i: Int) {
 internal fun MainActivity.saveShown() {
     val f = lastFile ?: return
     if (synchronized(pending) { pending.remove(f) }) { val u = export(f); val ok = u != null; if (u != null) { Pictures.markSaved(this, f); Pictures.setSavedAt(this, f, u) } else synchronized(pending) { pending.add(f) }
-        Logs.add("saved 1 to the gallery: $ok"); status(savedMsg(if (ok) 1 else 0)) }
+        Logs.add("saved 1 to the ${where()}: $ok"); status(savedMsg(if (ok) 1 else 0)) }
     buttons()
 }
 
@@ -770,7 +874,7 @@ internal fun MainActivity.savedAs(uri: android.net.Uri) {
 internal fun MainActivity.saveAll() {
     val files = synchronized(pending) { pending.toList().also { pending.clear() } }
     val done = files.count { f -> export(f).also { u -> if (u != null) { Pictures.markSaved(this, f); Pictures.setSavedAt(this, f, u) } else synchronized(pending) { pending.add(f) } } != null }
-    Logs.add("saved $done of ${files.size} to the gallery"); status(savedMsg(done)); buttons()
+    Logs.add("saved $done of ${files.size} to the ${where()}"); status(savedMsg(done)); buttons()
 }
 
 /**
@@ -803,11 +907,14 @@ internal fun MainActivity.export(f: File): Uri? {
         .onFailure { Logs.add("save to the app album failed: ${it.message}") }.getOrNull()
 }
 
+/** where Save puts pictures, for the log */
+private fun MainActivity.where() = if (Pictures.albumPrivate(this)) "app album" else "gallery"
+
 /** what Save did, for the status line */
 internal fun MainActivity.savedMsg(n: Int) = tr(if (Pictures.albumPrivate(this)) R.string.saved_to_app_album else R.string.saved_to_gallery, n, Folders.name(this))
 
 /** A picture into the gallery folder ([Folders.pictures]). */
-internal fun MainActivity.exportGallery(f: File, taken: Long = 0): Uri? = runCatching {
+internal fun MainActivity.exportGallery(f: File, taken: Long = 0, follow: Boolean = true): Uri? = runCatching {
     val cv = ContentValues().apply { if (taken > 0) put(MediaStore.Images.Media.DATE_TAKEN, taken)
         put(MediaStore.Images.Media.DISPLAY_NAME, f.name); put(MediaStore.Images.Media.MIME_TYPE, "image/png")
         put(MediaStore.Images.Media.RELATIVE_PATH, Folders.pictures(this@exportGallery)); put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -815,25 +922,37 @@ internal fun MainActivity.exportGallery(f: File, taken: Long = 0): Uri? = runCat
     val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: return null
     contentResolver.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } }
     cv.clear(); cv.put(MediaStore.Images.Media.IS_PENDING, 0); contentResolver.update(uri, cv, null, null)
-    // the gallery may have named it otherwise (" (1)" when the name is taken): the album's notes for it follow
-    runCatching { contentResolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null)?.use { c ->
+    // the gallery may have named it otherwise (" (1)" when the name is taken): the album's notes for it follow (not for a copy:
+    // the app album's picture keeps its own)
+    if (follow) runCatching { contentResolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0)?.let { AlbumIndex.load(this); AlbumIndex.rename(f.name, it) } } }
     uri
 }.onFailure { Logs.add("save to the gallery failed: ${it.message}") }.getOrNull()
 
-internal fun MainActivity.upscale() {
-    val src = lastBitmap ?: return
+/** the picture on screen x2, or each of [files] (a run's pictures, each keeping its own settings text) */
+internal fun MainActivity.upscale(files: List<File>? = null) {
+    val shown = lastBitmap; val shownMeta = lastMeta
+    if (files == null && shown == null) return
     if (running) return
+    chip?.let { c -> if (models.missing(models.filesOf("upscale", c)).isNotEmpty() && offerPack("upscale") { upscale(files) }) return }
     running = true; graphView?.locked = true; stopRequested = false; Engine.abort(false); goBtn.text = tr(R.string.stop); extraBtns.forEach { it.isEnabled = false }; trashBtn?.isEnabled = false; bar.visibility = View.VISIBLE
     GenService.start(this)   // with the screen off the system would freeze the app's process
     thread {
         try {
+            val n0 = files?.size ?: 1
+            for (at in 0 until n0) {
+            if (stopRequested) throw InterruptedException()
+            val file = files?.get(at)
+            val src = if (file == null) shown!! else android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: continue      // deleted meanwhile
+            val meta = if (file == null) shownMeta else runCatching { PngMeta.read(file.readBytes()) }.getOrNull()
+            val which = if (n0 > 1) tr(R.string.picture, at + 1, n0) else ""
             val up = Upscale.esrgan2x(src, File(models.root, "onnx/esr"), { stopRequested }) { d, n ->
-                runOnUiThread { bar.max = n; bar.progress = d }; graphView?.let { it.active = "upscale"; it.progress = d.toFloat() / n }; if (d == n || d % 10 == 0) status(tr(R.string.upscaling, d, n)) }
-            val f = keep(up, "kroma_x2_${System.currentTimeMillis() / 1000}", lastMeta)
-            runOnUiThread { img.setImageBitmap(up); lastBitmap = up; lastFile = f; addShot(f, lastMeta); buttons() }
+                runOnUiThread { bar.max = n; bar.progress = d }; graphView?.let { it.active = "upscale"; it.progress = d.toFloat() / n }; if (d == n || d % 10 == 0) status(which + tr(R.string.upscaling, d, n)) }
+            val f = keep(up, "kroma_x2_${System.currentTimeMillis() / 1000}", meta)
+            runOnUiThread { img.setImageBitmap(up); lastBitmap = up; lastFile = f; lastMeta = meta; addShot(f, meta); buttons() }
             graphView?.let { it.picture = up; it.active = null; it.progress = -1f }
             status(tr(R.string.upscaled_to, up.width, up.height))
+            }
         } catch (e: InterruptedException) { status(tr(R.string.stopped))
         } catch (e: Throwable) { Logs.add("upscale ERROR ${e.stackTraceToString().take(2000)}"); status(tr(R.string.error) + e.message)
         } finally { GenService.stop(this, null); graphView?.let { it.active = null; it.progress = -1f; it.locked = false }; runOnUiThread { running = false; goBtn.text = tr(R.string.generate); bar.visibility = View.INVISIBLE; buttons() } }
@@ -853,7 +972,10 @@ internal fun MainActivity.weightFmt(id: String): String {
 internal fun MainActivity.hasAnyModel() = models.installed(chip!!).any { it.isModel } || (ZImageGen.chipOk(chip) && ZImageGen.present(models.root))
 
 /** the text encoder's weight format for the log: the chosen one, or for Z-Image (no set to choose) what its kte/format.txt says */
-internal fun MainActivity.encFmt(model: String) = if (model == "zimage") runCatching { File(models.root, "zimage_bundle/kte/format.txt").readText().trim() }.getOrNull()?.ifEmpty { null } ?: "f16"
+internal fun MainActivity.encFmt(model: String) = if (model == "zimage") File(models.root, "zimage_bundle/kte").let { d ->
+        runCatching { File(d, "format.txt").readText().trim() }.getOrNull()?.ifEmpty { null }
+            // the published bundle has no format.txt (it is Q8): a layer of Qwen3-4B is about 200 MB in fp16, about 105 MB in Q8
+            ?: File(d, "kte_l0.w").length().let { if (it in 1 until (150L shl 20)) "q8" else "f16" } }
     else models.teFmt(model)
 
 /**
@@ -878,7 +1000,7 @@ private fun MainActivity.deleteShown(f: File) {
     if (running || lastFile != f) return
     // its saved copy goes too (the gallery's entry or the app album's file): it was left, and the album kept showing the picture
     if (f.name in Pictures.saved(this)) deleteSavedCopy(f)
-    Pictures.delete(this, listOf(f)); synchronized(pending) { pending.remove(f) }
+    Pictures.delete(this, listOf(f)); synchronized(pending) { pending.remove(f) }; EncKeep.forget()
     val i = shots.indexOfFirst { it.first == f }; if (i >= 0) shots.removeAt(i)
     shotAt = -1
     if (shots.isNotEmpty()) showShot((if (i > 0) i - 1 else 0).coerceAtMost(shots.size - 1))

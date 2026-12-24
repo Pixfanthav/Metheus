@@ -29,21 +29,10 @@ So far Metheus-D has been checked on Galaxy tablets only, with the Dimensity 930
 
 Other Dimensity chips, and devices from other makers, are not tested. If you try one, please share the log (see below), whether or not an image was generated.
 
-## Speed
-
-Time for one 1024×1024 image, 4 steps, fp16, measured in the app:
-
-|Chip|Anima|Klein 4B|
-|---|---|---|
-|Dimensity 9500|1 min 7 s (7.5 s per step)|1 min 56 s (15.6 s per step)|
-|Dimensity 9400+|1 min 36 s (13.0 s per step)|2 min 39 s (21 s per step)|
-
-More chips will be added as they are measured.
-
 ## How it works
 
 * The image model runs on the NPU through the device's own NPU runtime, which the app opens at run time. No vendor library is included in the APK.
-* The engine is in [Metheus-D](https://github.com/Pixfanthav/Metheus-D), in `app/src/d/cpp`. The text encoder and the VAE run on the CPU for now; for Anima on Dimensity 9500, about half of the time is the VAE.
+* The engine is in [Metheus-D](https://github.com/Pixfanthav/Metheus-D), in `app/src/d/cpp`. The text encoder and the VAE run on the CPU for now.
 
 ## When something goes wrong
 

@@ -52,7 +52,11 @@ internal fun MainActivity.versionOf(p: Models.Pack) = when {
     else -> p.name.removePrefix(familyOf(p)).trim().ifEmpty { p.name } }
 
 /** a pack on the phone that can draw: its built-in model is here, or a fine-tune brought in for it is */
-internal fun MainActivity.usable(p: Models.Pack) = models.hasBase(p.id) || Custom.list(models.root, p.id).isNotEmpty()
+internal fun MainActivity.usable(p: Models.Pack) = draws(p) || onlyEdits(p.id)
+/** the pack has an image model of its own to draw with */
+internal fun MainActivity.draws(p: Models.Pack) = models.hasBase(p.id) || Custom.list(models.root, p.id).isNotEmpty()
+/** Mage-Flow edits pictures, and draws none from a prompt alone. Its files sit with Krea 2's, whose text encoder it reads with; on the screen it is a model of its own */
+internal fun MainActivity.onlyEdits(id: String) = id == "mage"
 
 /** the model, then its version when the family has more than one: the built-in ones, and in extended mode the fine-tunes
  *  brought in for it ([done] gets the pack and the fine-tune's name, "" for a built-in one) */

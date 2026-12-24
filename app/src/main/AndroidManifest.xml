@@ -24,16 +24,40 @@
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <uses-native-library android:name="libhardware.so" android:required="false" />
         <activity
-            android:name=".MainActivity"
+            android:name=".HomeActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|density|fontScale|keyboard|navigation"
-            android:windowSoftInputMode="stateHidden|adjustResize">
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+        <!-- the launcher's entries, one per icon, one on at a time (AppIcon). The first keeps the name home screens already point to -->
+        <activity-alias android:name=".MainActivity" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="true"
+            android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias android:name=".IconIce" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_launcher_ice" android:roundIcon="@mipmap/ic_launcher_ice">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconE" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_launcher_e" android:roundIcon="@mipmap/ic_launcher_e">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".IconD" android:targetActivity=".HomeActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_launcher_d" android:roundIcon="@mipmap/ic_launcher_d">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <service android:name=".GenService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

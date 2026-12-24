@@ -168,12 +168,15 @@ internal fun MainActivity.setup() {
         for (g in groups) { val n = files.filter { it.group == g.id }.sumOf { it.size }; if (n > 0) addView(line(note(g.name), note(gb(n)))) }
     }
     fun foldable(head: View, size: String, detail: View, extra: View? = null): View {
-        val arrow = note("▾", 16f).apply { setPadding(px(8), px(8), px(4), px(8)) }
+        // a button of its own: the letter ▾ it was could hardly be seen, and a finger aimed at it often hit Delete beside it
+        val arrow = android.widget.ImageView(this).apply { setImageResource(R.drawable.ic_fold); imageTintList = android.content.res.ColorStateList.valueOf(INK)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE; setPadding(px(12), px(9), px(12), px(9)); minimumWidth = px(54); minimumHeight = px(46)
+            background = ripple(round(FIELD, 12), 12); contentDescription = tr(R.string.options) }
         // the name gets the whole row (the state and size beside it squeezed long names to a letter a line in de/ru), and the
         // state · size goes under the name
         val top = if (extra == null) line(head, arrow) else line(head, extra, arrow)
         val sub = note(size, 13f).apply { setPadding(if (head is CheckBox) px(36) else px(6), 0, 0, px(6)) }
-        val toggle = View.OnClickListener { val open = detail.visibility != View.VISIBLE; detail.visibility = if (open) View.VISIBLE else View.GONE; arrow.text = if (open) "▴" else "▾" }
+        val toggle = View.OnClickListener { val open = detail.visibility != View.VISIBLE; detail.visibility = if (open) View.VISIBLE else View.GONE; arrow.rotation = if (open) 180f else 0f }
         arrow.setOnClickListener(toggle); sub.setOnClickListener(toggle); if (head !is CheckBox) top.setOnClickListener(toggle)
         return LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(top); addView(sub); addView(detail) }
     }
@@ -182,7 +185,7 @@ internal fun MainActivity.setup() {
     lateinit var relist: () -> Unit
     // "Delete" on a pack that has files on the phone: asks first, keeps whatever another kept pack or the shared set uses
     fun deleteLink(p: Models.Pack) = text(tr(R.string.delete), 13f).apply {
-        setTextColor(ACCENT); setPadding(px(10), px(8), px(2), px(8))
+        setTextColor(ACCENT); gravity = Gravity.CENTER; minHeight = px(46); setPadding(px(12), px(8), px(12), px(8))
         setOnClickListener {
             if (running) return@setOnClickListener
             val keep = models.needed(c, models.chosen - p.id).map { it.path }.toSet()
@@ -237,8 +240,8 @@ internal fun MainActivity.setup() {
         "q8" -> tr(R.string.q8_about_half_the_size_close)
         "q4" -> tr(R.string.q4_about_a_quarter_lower_quality)
         else -> tr(R.string.fp16_as_made_default) }
-    fun formatRow(p: Models.Pack): View = text(tr(R.string.weights) + fmtName(models.fmt(p.id)) + "  ▾", 13f).apply {
-        setTextColor(ACCENT); setPadding(px(6), px(8), px(2), px(8))
+    fun formatRow(p: Models.Pack): View = text(tr(R.string.weights) + fmtName(models.fmt(p.id)), 14f).apply {
+        setTextColor(ACCENT); foldArrow(ACCENT); gravity = Gravity.CENTER_VERTICAL; minHeight = px(46); setPadding(px(6), px(8), px(10), px(8))
         setOnClickListener {
             if (running) return@setOnClickListener
             val fs = models.formats(p.id)
@@ -247,8 +250,8 @@ internal fun MainActivity.setup() {
         }
     }
     /* the built-in model's version (Anima Turbo 1.1 as shipped, or 1.0 / 1.2 from the manifest): a LoRA trained on one may suit another */
-    fun versionRow(p: Models.Pack): View = text(tr(R.string.model_version) + models.ver(p.id) + "  ▾", 13f).apply {
-        setTextColor(ACCENT); setPadding(px(6), px(8), px(2), px(8))
+    fun versionRow(p: Models.Pack): View = text(tr(R.string.model_version) + models.ver(p.id), 14f).apply {
+        setTextColor(ACCENT); foldArrow(ACCENT); gravity = Gravity.CENTER_VERTICAL; minHeight = px(46); setPadding(px(6), px(8), px(10), px(8))
         setOnClickListener {
             if (running) return@setOnClickListener
             val vs = models.versions(p.id)
@@ -257,8 +260,8 @@ internal fun MainActivity.setup() {
         }
     }
     /* the text encoder's own format: FP16 as made (the default) or Q8, apart from the image model's (Models.teFmt) */
-    fun teFormatRow(p: Models.Pack): View = text(tr(R.string.encoder) + fmtName(models.teFmt(p.id)) + "  ▾", 13f).apply {
-        setTextColor(ACCENT); setPadding(px(6), px(8), px(2), px(8))
+    fun teFormatRow(p: Models.Pack): View = text(tr(R.string.encoder) + fmtName(models.teFmt(p.id)), 14f).apply {
+        setTextColor(ACCENT); foldArrow(ACCENT); gravity = Gravity.CENTER_VERTICAL; minHeight = px(46); setPadding(px(6), px(8), px(10), px(8))
         setOnClickListener {
             if (running) return@setOnClickListener
             val fs = models.teFormats(p.id)

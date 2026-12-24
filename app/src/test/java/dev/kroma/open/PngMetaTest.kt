@@ -11,10 +11,10 @@ class PngMetaTest {
             "loras":[{"name":"style_v2.safetensors","pct":80}]}"""
         assertEquals("a cat, 1girl <lora:style_v2:0.80>\nNegative prompt: blurry\n" +
             "Steps: 10, Sampler: ER SDE, Schedule type: Simple, CFG scale: 1, Shift: 3.0, Seed: 42, Size: 1024x1024, " +
-            "Model: Anima Turbo (for Hexagon v73 NPU i8), Version: Kroma 0.11.1", PngMeta.a1111(j, "0.11.1"))
+            "Model: Anima Turbo (for Hexagon v73 NPU i8), Version: Metheus 0.11.1", PngMeta.a1111(j, "0.11.1"))
     }
     @Test fun a1111Plain() {
-        assertEquals("고양이\nSteps: 8, CFG scale: 4.5, Seed: 7, Size: 832x1216, Version: Kroma x",
+        assertEquals("고양이\nSteps: 8, CFG scale: 4.5, Seed: 7, Size: 832x1216, Version: Metheus x",
             PngMeta.a1111("""{"prompt":"고양이","steps":8,"cfg":4.5,"seed":7,"width":832,"height":1216}""", "x"))
         assertNull(PngMeta.a1111("""{"seed":1}""", "x"))
     }

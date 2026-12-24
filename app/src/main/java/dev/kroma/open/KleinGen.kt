@@ -18,7 +18,7 @@ class KleinGen(private val dir: File, private val log: (String) -> Unit = {}) : 
             val H = if (dsp) maxOf(16, Math.round(src.height * (W.toDouble() / src.width) / 16).toInt() * 16) else maxOf(16, (src.height * s / 16).toInt() * 16)
             val bm = android.graphics.Bitmap.createScaledBitmap(src, W, H, true); val px = IntArray(W * H); bm.getPixels(px, 0, W, 0, 0, W, H)
             val inp = FloatArray(3 * H * W); for (i in 0 until H * W) { val v = px[i]; inp[i] = ((v shr 16) and 255) / 127.5f - 1f; inp[H * W + i] = ((v shr 8) and 255) / 127.5f - 1f; inp[2 * H * W + i] = (v and 255) / 127.5f - 1f }
-            val z = if (dsp) FloatArray(32 * (H / 8) * (W / 8)).takeIf { Engine.fvEnc(vae.absolutePath, inp, H, W, it) == 0 } ?: run { log("reference: the DSP encoder failed"); return null }
+            val z = if (dsp) EncKeep.of("reference", log, "flux2", File(vae, "fvenc.w"), File(vae, "fvenc.prm"), px, W, H) { FloatArray(32 * (H / 8) * (W / 8)).takeIf { Engine.fvEnc(vae.absolutePath, inp, H, W, it) == 0 } } ?: run { log("reference: the DSP encoder failed"); return null }
             else { val env = ai.onnxruntime.OrtEnvironment.getEnvironment()
             env.createSession(onnx.absolutePath, ai.onnxruntime.OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) }).use { se ->
                 ai.onnxruntime.OnnxTensor.createTensor(env, java.nio.FloatBuffer.wrap(inp), longArrayOf(1, 3, H.toLong(), W.toLong())).use { t ->
@@ -43,7 +43,7 @@ class KleinGen(private val dir: File, private val log: (String) -> Unit = {}) : 
             val inp = FloatArray(3 * H * Wp)
             for (y in 0 until H) for (x in 0 until Wp) { val v = px[y * W + minOf(x, W - 1)]; val i = y * Wp + x
                 inp[i] = ((v shr 16) and 255) / 127.5f - 1f; inp[H * Wp + i] = ((v shr 8) and 255) / 127.5f - 1f; inp[2 * H * Wp + i] = (v and 255) / 127.5f - 1f }
-            val zp = if (dsp) FloatArray(32 * (H / 8) * (Wp / 8)).takeIf { Engine.fvEnc(vae.absolutePath, inp, H, Wp, it) == 0 } ?: run { log("start image: the DSP encoder failed"); return null }
+            val zp = if (dsp) EncKeep.of("picture", log, "flux2", File(vae, "fvenc.w"), File(vae, "fvenc.prm"), px, W, H) { FloatArray(32 * (H / 8) * (Wp / 8)).takeIf { Engine.fvEnc(vae.absolutePath, inp, H, Wp, it) == 0 } } ?: run { log("start image: the DSP encoder failed"); return null }
             else { val env = ai.onnxruntime.OrtEnvironment.getEnvironment()
                 env.createSession(onnx.absolutePath, ai.onnxruntime.OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) }).use { se ->
                     ai.onnxruntime.OnnxTensor.createTensor(env, java.nio.FloatBuffer.wrap(inp), longArrayOf(1, 3, H.toLong(), Wp.toLong())).use { t ->
@@ -112,7 +112,7 @@ class KleinGen(private val dir: File, private val log: (String) -> Unit = {}) : 
     /** the text encoder's three layers for [ids] -> context [S x 3 hidden] */
     fun context(kte: File, ids: IntArray): FloatArray {
         val hid = File(kte, "kte.txt").readText().trim().split(Regex("\\s+"))[0].toInt()
-        val out = (Engine.openKte(kte) ?: error("the text encoder could not open $kte")).use { it.encode(File(kte, "embed.f16"), ids, 3, hid) }
+        val out = EncKeep.of("text", log, "klein", kte, ids) { (Engine.openKte(kte) ?: error("the text encoder could not open $kte")).use { it.encode(File(kte, "embed.f16"), ids, 3, hid) } }
         val S = ids.size; val c = FloatArray(S * 3 * hid)
         for (s in 0 until S) for (l in 0 until 3) System.arraycopy(out, (l * S + s) * hid, c, (s * 3 + l) * hid, hid)
         return c

@@ -418,7 +418,7 @@
     <string name="info_seed_d" formatted="false">"Semilla %d"</string>
     <string name="info_made_in_s" formatted="false">"Hecha en %s"</string>
     <string name="info_battery" formatted="false">"Batería %.1f → %.1f°C (%+.1f), media %.1f°C"</string>
-    <string name="translation_only_from">"La traducción solo funciona del coreano, japonés, chino y ruso al inglés. En otros idiomas, escribe el prompt en inglés."</string>
+    <string name="translation_only_from">"La traducción funciona del coreano, japonés, chino, ruso, francés, alemán y español al inglés. En otros idiomas, escribe el prompt en inglés."</string>
     <string name="opt_light">"Modo claro"</string>
     <string name="trial_anima_first">"Compatibilidad de prueba en este chip. Prueba primero Anima: si Anima falla aquí, los demás modelos tampoco funcionarán."</string>
     <string name="info_finetune_s" formatted="false">"Modelo ajustado: %s"</string>
@@ -436,11 +436,11 @@
     <string name="crop_output">"Salida %1$s×%2$s"</string>
     <string name="crop_hint">"Arrastra dentro del marco para moverlo, una esquina o un borde para cambiar su tamaño."</string>
     <string name="crop_this">"Recortar"</string>
+    <string name="crop_put_back">"Volver a poner el resultado en la imagen completa"</string>
     <string name="ext_ask_title">"¿Activar el modo extendido?"</string>
     <string name="ext_ask_msg">"El modo extendido añade el sampler, el programador, CFG, shift y el prompt negativo, la importación de modelos ajustados (con copia INT8) y la temperatura. Los modelos incluidos son destilados, así que algunos valores quedan fijos; los modelos ajustados admiten todos. Puedes cambiarlo luego en Ajustes."</string>
     <string name="ext_ask_on">"Activar"</string>
     <string name="ext_ask_later">"Ahora no"</string>
-    <string name="tune_fixed_hint">"valores del modelo · toca para el modo extendido"</string>
     <string name="saved_to_file">"Guardado en el archivo."</string>
     <string name="save_failed">"No se pudo guardar."</string>
     <string name="pictures_in_the_app">"Imágenes guardadas en la app"</string>
@@ -496,4 +496,54 @@
     <string name="fixed_prompt">"Prompt fijo"</string>
     <string name="fixed_prompt_hint">"Solo para este modelo, siempre delante del prompt"</string>
     <string name="negative_prompt">"Prompt negativo"</string>
+    <string name="storage_unavailable">El almacenamiento del teléfono no está disponible ahora. Cierra la app y ábrela de nuevo en un momento.</string>
+    <string name="album_to_gallery">"Guardar en galería"</string>
+    <string name="album_to_gallery_n">"%d a la galería"</string>
+    <string name="ext_for_model">"%s está listo. Los modelos ajustados se eligen en el modo extendido, que está desactivado. ¿Activarlo?"</string>
+    <string name="accel_merged">"Aceleración ya integrada"</string>
+    <string name="accel_merged_ask">"¿%s ya lleva integrada una LoRA de aceleración (turbo, 4 u 8 pasos)? Suele indicarse en la página del modelo. Si es así, la app no añade su propia LoRA turbo; dos a la vez alteran los colores. Puedes cambiarlo después en los ajustes extendidos."</string>
+    <string name="accel_merged_name">"El nombre del archivo indica que sí."</string>
+    <string name="accel_yes">"Sí"</string>
+    <string name="accel_no">"No"</string>
+    <string name="opt_auto_upscale">"Ampliar ×2 después de generar"</string>
+    <string name="scout_btn">"Ver antes %d composiciones"</string>
+    <string name="scout_pick">"Elige una composición"</string>
+    <string name="scout_note">"Estimaciones aproximadas tras los primeros pasos. Toca una para dibujarla completa."</string>
+    <string name="scout_more">"Otras"</string>
+    <string name="scout_start">"No se pueden probar composiciones con una imagen inicial."</string>
+    <string name="moss_needs_encoder">"Para usar una imagen inicial, MOSS-Image necesita su codificador de imagen (69 MB). Descárgalo en la lista de modelos."</string>
+    <string name="scout_few_steps">"Se necesitan al menos 2 pasos."</string>
+    <string name="undo">"Deshacer"</string>
+    <string name="redo">"Rehacer"</string>
+    <string name="theme">"Tema"</string>
+    <string name="theme_icon">"Icono de la app"</string>
+    <string name="theme_accent">"Color de acento"</string>
+    <string name="theme_icon_ask">"La app puede cerrarse al cambiar el icono. Si el icono desaparece de la pantalla de inicio, vuelve a añadirlo desde la lista de apps."</string>
+    <string name="theme_icon_go">"Cambiar"</string>
+    <string name="moss_ref_add">"+ Añadir referencia de personaje"</string>
+    <string name="moss_ref_change">"Cambiar la referencia de personaje"</string>
+    <string name="moss_ref_remove">"Quitar"</string>
+    <string name="moss_ref_whole">"Se lee toda la imagen"</string>
+    <string name="moss_ref_painted">"Solo la parte pintada ✓"</string>
+    <string name="moss_ref_paint_hint">"Pinta el personaje. Lo que no pintes se omite. Amplía con dos dedos."</string>
+    <string name="moss_ref_strength">"Fuerza de la referencia"</string>
+    <string name="moss_ref_storage">"Referencia de personaje (SnapRef)"</string>
+    <string name="moss_ref_about">"Pon una imagen de un personaje y escribe solo la escena; el personaje y el estilo de dibujo salen de la imagen.\n\nHace falta SnapRef Moss v4 de ArcAnima (Apache 2.0, %1$d MB). La ropa y los detalles pueden cambiar."</string>
+    <string name="moss_ref_reading">"Leyendo la imagen de referencia… %1$d%%"</string>
+    <string name="moss_ref_converting">"Preparando los archivos de referencia… %1$d%%"</string>
+    <string name="moss_ref_ready">"La referencia de personaje está lista. Elige una imagen."</string>
+    <string name="moss_ref_damaged">"el archivo descargado está dañado, descárgalo de nuevo"</string>
+    <string name="moss_ref_no_room">"no hay espacio para la referencia: se necesitan %1$s, libres %2$s"</string>
+    <string name="tool_add">"Añadir"</string>
+    <string name="tool_remove">"Quitar"</string>
+    <string name="tool_ref">"Referencia"</string>
+    <string name="tool_info">"Info"</string>
+    <string name="tool_out_title">"¿A qué formato ampliar?"</string>
+    <string name="tool_what_edit">"¿Qué debe cambiar?"</string>
+    <string name="tool_what_add">"¿Qué hay que añadir y dónde?"</string>
+    <string name="tool_what_remove">"¿Qué hay que quitar?"</string>
+    <string name="tool_brush">"Pintarlo"</string>
+    <string name="tool_ready">"Todo listo. Revisa el prompt y pulsa «Generar»."</string>
+    <string name="need_files">"%1$s aún no está en este teléfono. ¿Descargarlo ahora (%2$s)?"</string>
+    <string name="edit_needs_picture">"Añade primero la imagen que quieres cambiar (hasta 3)."</string>
 </resources>

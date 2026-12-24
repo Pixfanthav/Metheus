@@ -418,7 +418,7 @@
     <string name="info_seed_d" formatted="false">"시드 %d"</string>
     <string name="info_made_in_s" formatted="false">"생성 시간 %s"</string>
     <string name="info_battery" formatted="false">"배터리 %.1f → %.1f°C (%+.1f), 평균 %.1f°C"</string>
-    <string name="translation_only_from">"번역은 한국어·일본어·중국어·러시아어 → 영어만 지원합니다. 다른 언어는 프롬프트를 영어로 써 주세요."</string>
+    <string name="translation_only_from">"번역은 한국어·일본어·중국어·러시아어·프랑스어·독일어·스페인어 → 영어를 지원합니다. 다른 언어는 프롬프트를 영어로 써 주세요."</string>
     <string name="opt_light">"라이트 모드"</string>
     <string name="trial_anima_first">"이 칩은 시험 지원입니다. Anima부터 써 보세요. Anima가 안 되면 다른 모델도 되지 않습니다."</string>
     <string name="info_finetune_s" formatted="false">"파인튠: %s"</string>
@@ -436,11 +436,11 @@
     <string name="crop_output">"출력 %1$s×%2$s"</string>
     <string name="crop_hint">"틀 안을 끌면 움직이고, 모서리나 변을 끌면 크기가 바뀝니다."</string>
     <string name="crop_this">"자르기"</string>
+    <string name="crop_put_back">"결과를 원래 그림에 다시 붙이기"</string>
     <string name="ext_ask_title">"확장 모드를 켤까요?"</string>
     <string name="ext_ask_msg">"확장 모드를 켜면 샘플러·스케줄러·CFG·shift·네거티브 프롬프트, 미세조정 모델 가져오기(INT8 사본 포함), 온도 표시를 쓸 수 있습니다. 기본 모델은 증류 모델이라 일부 값이 고정되고, 미세조정 모델에서는 모두 조절됩니다. 나중에 설정에서 바꿀 수 있습니다."</string>
     <string name="ext_ask_on">"켜기"</string>
     <string name="ext_ask_later">"나중에"</string>
-    <string name="tune_fixed_hint">"이 모델의 기본값 · 눌러서 확장 모드"</string>
     <string name="saved_to_file">"파일로 저장했습니다."</string>
     <string name="save_failed">"저장하지 못했습니다."</string>
     <string name="pictures_in_the_app">"앱 안에 보관된 이미지"</string>
@@ -496,4 +496,54 @@
     <string name="fixed_prompt">"고정 프롬프트"</string>
     <string name="fixed_prompt_hint">"이 모델에서만, 프롬프트 앞에 항상 붙습니다"</string>
     <string name="negative_prompt">"네거티브 프롬프트"</string>
+    <string name="storage_unavailable">지금 휴대폰 저장 공간을 쓸 수 없습니다. 앱을 닫고 잠시 뒤 다시 열어 주세요.</string>
+    <string name="album_to_gallery">"갤러리에 저장"</string>
+    <string name="album_to_gallery_n">"%d장 갤러리에 저장"</string>
+    <string name="ext_for_model">"%s 준비가 끝났습니다. 미세조정 모델은 확장 모드에서 고를 수 있는데, 지금 꺼져 있습니다. 켤까요?"</string>
+    <string name="accel_merged">"가속 내장 모델"</string>
+    <string name="accel_merged_ask">"%s 모델에 가속 LoRA(터보, 4·8스텝)가 이미 합쳐져 있나요? 보통 모델 페이지에 적혀 있습니다. 합쳐져 있으면 앱의 터보 LoRA를 얹지 않습니다. 둘을 겹치면 색이 틀어집니다. 나중에 확장 설정에서 바꿀 수 있습니다."</string>
+    <string name="accel_merged_name">"파일 이름으로 보면 합쳐져 있는 것 같습니다."</string>
+    <string name="accel_yes">"예"</string>
+    <string name="accel_no">"아니요"</string>
+    <string name="opt_auto_upscale">"생성 후 자동 ×2 업스케일"</string>
+    <string name="scout_btn">"구도 %d개 먼저 보기"</string>
+    <string name="scout_pick">"구도 고르기"</string>
+    <string name="scout_note">"앞 몇 스텝만 그린 대략적인 모습입니다. 누르면 끝까지 그립니다."</string>
+    <string name="scout_more">"다른 구도"</string>
+    <string name="scout_start">"시작 이미지를 쓸 때는 구도를 미리 볼 수 없습니다."</string>
+    <string name="moss_needs_encoder">"MOSS-Image에서 시작 이미지를 쓰려면 이미지 인코더(69 MB)가 필요합니다. 모델 목록에서 받을 수 있습니다."</string>
+    <string name="scout_few_steps">"2스텝 이상이어야 합니다."</string>
+    <string name="undo">"되돌리기"</string>
+    <string name="redo">"다시 하기"</string>
+    <string name="theme">"테마"</string>
+    <string name="theme_icon">"앱 아이콘"</string>
+    <string name="theme_accent">"포인트 색"</string>
+    <string name="theme_icon_ask">"아이콘을 바꾸면 앱이 닫힐 수 있습니다. 홈 화면에서 아이콘이 사라지면 앱 목록에서 다시 꺼내 주세요."</string>
+    <string name="theme_icon_go">"바꾸기"</string>
+    <string name="moss_ref_add">"+ 캐릭터 참조 그림 넣기"</string>
+    <string name="moss_ref_change">"캐릭터 참조 그림 바꾸기"</string>
+    <string name="moss_ref_remove">"빼기"</string>
+    <string name="moss_ref_whole">"그림 전체를 참조"</string>
+    <string name="moss_ref_painted">"칠한 곳만 참조 ✓"</string>
+    <string name="moss_ref_paint_hint">"캐릭터를 칠하세요. 칠하지 않은 곳은 참조하지 않습니다. 두 손가락으로 확대할 수 있습니다."</string>
+    <string name="moss_ref_strength">"참조 강도"</string>
+    <string name="moss_ref_storage">"캐릭터 참조 (SnapRef)"</string>
+    <string name="moss_ref_about">"캐릭터 그림 한 장을 넣고 프롬프트에는 장면만 적으면 됩니다. 캐릭터와 그림체는 그림에서 가져옵니다.\n\nArcAnima의 SnapRef Moss v4(Apache 2.0, %1$d MB)이 필요합니다. 옷이나 작은 부분은 달라질 수 있습니다."</string>
+    <string name="moss_ref_reading">"참조 그림 읽는 중… %1$d%%"</string>
+    <string name="moss_ref_converting">"참조 파일 준비 중… %1$d%%"</string>
+    <string name="moss_ref_ready">"캐릭터 참조를 쓸 수 있습니다. 그림을 고르세요."</string>
+    <string name="moss_ref_damaged">"받은 파일이 손상되었습니다. 다시 받아 주세요."</string>
+    <string name="moss_ref_no_room">"참조에 쓸 저장 공간이 부족합니다. 필요 %1$s, 남음 %2$s"</string>
+    <string name="tool_add">"추가"</string>
+    <string name="tool_remove">"삭제"</string>
+    <string name="tool_ref">"참조"</string>
+    <string name="tool_info">"정보"</string>
+    <string name="tool_out_title">"어떤 비율로 넓힐까요?"</string>
+    <string name="tool_what_edit">"무엇을 바꿀까요?"</string>
+    <string name="tool_what_add">"무엇을 어디에 넣을까요?"</string>
+    <string name="tool_what_remove">"무엇을 지울까요?"</string>
+    <string name="tool_brush">"직접 칠하기"</string>
+    <string name="tool_ready">"준비됐습니다. 프롬프트를 확인하고 생성을 누르세요."</string>
+    <string name="need_files">"%1$s 파일이 아직 이 폰에 없습니다. 지금 받을까요? (%2$s)"</string>
+    <string name="edit_needs_picture">"바꿀 그림을 먼저 넣으세요 (최대 3장)."</string>
 </resources>
