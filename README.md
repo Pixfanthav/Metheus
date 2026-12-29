@@ -8,7 +8,7 @@ Metheus (formerly Kroma) is an Android app that runs image generation models on 
 
 0.13.2 is a beta: it has been checked on only a few phones, so please report what goes wrong.
 
-[**Download for Snapdragon**](../../releases/latest) · [**Download for MediaTek**](../../releases/tag/d-v0.3.0) · [**Download for some Galaxy phones**](README-E.md) · [**How it works**](docs/HOW_IT_WORKS.md) · [**Report a problem**](../../issues)
+[**Download for Snapdragon**](../../releases/latest) · [**Download for MediaTek**](../../releases/tag/d-v0.3.1) · [**Download for some Galaxy phones**](README-E.md) · [**How it works**](docs/HOW_IT_WORKS.md) · [**Report a problem**](../../issues)
 
 ![Images made with Metheus](docs/showcase.jpg)
 

@@ -8,7 +8,7 @@ As far as we know, as of December 2026, Metheus-D is the first open-source app t
 
 Metheus-D is a technical demonstration. It offers fewer models than Metheus, it has been checked on only a few devices, and updates are not promised.
 
-[**Download the APK**](../../releases/tag/d-v0.3.0) · [**Source code**](https://github.com/Pixfanthav/Metheus-D) · [**Report a problem**](../../issues) · [**Comparison with other apps**](docs/RELATED-WORK-D.md)
+[**Download the APK**](../../releases/tag/d-v0.3.1) · [**Source code**](https://github.com/Pixfanthav/Metheus-D) · [**Report a problem**](../../issues) · [**Comparison with other apps**](docs/RELATED-WORK-D.md)
 
 ## Features
 
