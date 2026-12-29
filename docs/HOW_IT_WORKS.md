@@ -48,7 +48,7 @@ Each model has its own Hugging Face repository, with its license and notice:
 [FLUX.2-klein-9B-Kroma](https://huggingface.co/Pixfanthav/FLUX.2-klein-9B-Kroma),
 [MOSS-Image-Kroma](https://huggingface.co/Pixfanthav/MOSS-Image-Kroma),
 [YuE2-Kroma](https://huggingface.co/Pixfanthav/YuE2-Kroma), [Z-Image-Turbo-Kroma](https://huggingface.co/Pixfanthav/Z-Image-Turbo-Kroma), and the files every model shares in
-[Kroma-Shared](https://huggingface.co/Pixfanthav/Kroma-Shared), whose `manifest.json` the app reads.
+[Metheus-Shared](https://huggingface.co/Pixfanthav/Metheus-Shared), whose `manifest.json` the app reads.
 
 Downloads resume, and every file is checked against its SHA-256 before it is used. A model can be downloaded without its
 built-in weights, only the text encoder and VAE, for using fine-tunes alone.

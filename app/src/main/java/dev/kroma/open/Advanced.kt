@@ -32,9 +32,13 @@ object Advanced {
     val SCHEDULERS = Sched.NAMES
     /** Krea 2: its own schedule (the turbo's fixed sigmas, "krea") first, then the shared ones */
     val SCHEDULERS_KREA = listOf("krea") + Sched.NAMES
-    fun schedulers() = if (kind == "krea") SCHEDULERS_KREA else SCHEDULERS
+    /** FLUX.2 Klein: the release's own, which follows the picture's size ("klein", [KleinGen.sigmas]; shift does nothing there), then the shared ones */
+    val SCHEDULERS_KLEIN = listOf("klein") + Sched.NAMES
+    /** a schedule that is a model's own: shift does nothing there */
+    val OWN = setOf("krea", "klein")
+    fun schedulers() = when (kind) { "krea" -> SCHEDULERS_KREA; "klein", "klein9" -> SCHEDULERS_KLEIN; else -> SCHEDULERS }
     /** a schedule's name on screen: "krea" is Krea 2 Turbo's own fixed schedule (the one it was distilled on) */
-    fun schedLabel(n: String) = if (n == "krea") tr(R.string.krea_turbo) else n
+    fun schedLabel(n: String) = when (n) { "krea" -> tr(R.string.krea_turbo); "klein" -> "FLUX.2 Klein"; else -> n }
     /** the model the sampling settings below are for: "anima", "krea", "moss", "klein", "klein9", "sdxl" or "zimage" (each keeps its own) */
     @Volatile var kind = "anima"
     /** the settings kind a model on screen uses: its own id, Anima's plain one for the rest */
@@ -58,9 +62,11 @@ object Advanced {
     val MOSS_MERGED = Defaults("euler", "simple", 5f, 1f, 8)
     /** whether the MOSS-Image fine-tune of this name is marked so ([Custom.MERGED]); set by the activity, as [defaultsOf] */
     var mergedOf: (String) -> Boolean = { false }
+    /** the shift for the shared schedules: ComfyUI's FLUX.2 has 2.02 as the exponent, e^2.02 = 7.5 */
+    private const val KLEIN_SHIFT = 7.5f
     /** FLUX.2 Klein: the built-in models are distilled (4 steps, one pass); a base (not distilled) fine-tune wants CFG and more steps */
-    val KLEIN_TURBO = Defaults("euler", "simple", 3f, 1f, 4)
-    val KLEIN_BASE = Defaults("euler", "simple", 3f, 4f, 25)
+    val KLEIN_TURBO = Defaults("euler", "klein", KLEIN_SHIFT, 1f, 4)
+    val KLEIN_BASE = Defaults("euler", "klein", KLEIN_SHIFT, 4f, 25)
     /** Z-Image Turbo as released: Euler, shift 3, 8 steps, no CFG (with the mode off it runs on the release's own sigmas, which
      *  "simple" at shift 3 matches but for the first, kept just under 1) */
     val ZIMAGE_TURBO = Defaults("euler", "simple", 3f, 1f, 8)
@@ -68,7 +74,10 @@ object Advanced {
     val SDXL_DEFAULT = Defaults("euler", "simple", 3f, 7f, 20)
     fun defaults(): Defaults {
         if (kind == "krea") { val m = custom("krea"); return if (m.isEmpty()) KREA_TURBO else defaultsOf(m) ?: if (m.contains("turbo", true)) KREA_TURBO else KREA_BASE }
-        if (kind == "klein" || kind == "klein9") { val m = custom(kind); return if (m.isEmpty()) KLEIN_TURBO else defaultsOf(m) ?: if (m.contains("base", true)) KLEIN_BASE else KLEIN_TURBO }
+        if (kind == "klein" || kind == "klein9") { val m = custom(kind)
+            // a fine-tune's page or an older defaults.txt names Anima's sampler, schedule and shift where it had none of its own: only its CFG and steps count
+            return if (m.isEmpty()) KLEIN_TURBO else defaultsOf(m)?.let { Defaults(KLEIN_TURBO.sampler, KLEIN_TURBO.scheduler, KLEIN_SHIFT, it.cfg, it.steps) }
+                ?: if (m.contains("base", true)) KLEIN_BASE else KLEIN_TURBO }
         if (kind == "sdxl") return SDXL_DEFAULT
         if (kind == "zimage") { val m = custom("zimage"); return if (m.isEmpty()) ZIMAGE_TURBO else defaultsOf(m) ?: ZIMAGE_TURBO }
         // MOSS-Image: the turbo for the built-in model and a fine-tune alike (its LoRA goes on top of either); Raw sampling when asked

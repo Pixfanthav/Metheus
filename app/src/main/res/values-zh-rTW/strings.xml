@@ -546,4 +546,18 @@
     <string name="tool_ready">"已準備好。請檢查提示詞，然後點「產生」。"</string>
     <string name="need_files">"此手機上還沒有 %1$s。現在下載嗎？（%2$s）"</string>
     <string name="edit_needs_picture">"請先加入要修改的圖片（最多 3 張）。"</string>
+    <string name="model_stand_in">"此手機上沒有 %1$s，已改用 %2$s 開啟。"</string>
+    <string name="newer_version">"新版本 %1$s 已發布。點按開啟下載頁面。"</string>
+    <string name="tpl_add">"新增提示詞範本"</string>
+    <string name="tpl_change">"修改範本"</string>
+    <string name="tpl_text">"加在提示詞前面的內容"</string>
+    <string name="tpl_tail">"加在提示詞後面的內容(可留空)"</string>
+    <string name="tpl_word">"關鍵詞"</string>
+    <string name="tpl_word_about">"提示詞中有這個詞時，該詞會被去掉並加上此範本。按鈕關閉時也有效，透過本機圖片 API 傳來的提示詞同樣適用。"</string>
+    <string name="vae_title">"VAE（MOSS-Image、FLUX.2 Klein）"</string>
+    <string name="vae_own">"模型內建"</string>
+    <string name="vae_ready">"%1$s 已就緒，MOSS-Image 和 FLUX.2 Klein 將用它解碼。"</string>
+    <string name="vae_failed">"%1$s 無法解碼這張圖片，已改用模型內建的 VAE。"</string>
+    <string name="vae_file">"從檔案加入 VAE"</string>
+    <string name="vae_no_chip">"此晶片無法使用匯入的 VAE。"</string>
 </resources>

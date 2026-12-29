@@ -28,11 +28,12 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
         fun encode(qteDir: File, tokDir: File, prompt: String, log: (String) -> Unit = {}): Pair<FloatArray, Int> =
             MossText.hidden(qteDir, MossText.ids(tokDir, prompt), log)
         /** the release's latent step (batch-norm undone, 2 x 2 unpatchify: channel c * 4 + 2 py + px) and the DSP's decoder */
-        fun decode(x0: FloatArray, gh: Int, gw: Int, vae: File): android.graphics.Bitmap {
-            val bn = org.json.JSONObject(File(vae, "vae_bn.json").readText()); val mean = bn.getJSONArray("mean"); val std = bn.getJSONArray("std")
+        fun decode(x0: FloatArray, gh: Int, gw: Int, vae: File, own: File? = null): android.graphics.Bitmap {     // own: a VAE the user brought ([Vaes])
+            val bn = org.json.JSONObject(File(own ?: vae, "vae_bn.json").readText()); val mean = bn.getJSONArray("mean"); val std = bn.getJSONArray("std")
             val n = gh * gw; val H = 2 * gh; val W = 2 * gw; val z = FloatArray(32 * H * W)
             for (c in 0 until 128) { val mu = mean.getDouble(c).toFloat(); val sd = std.getDouble(c).toFloat(); val c32 = c / 4; val py = (c / 2) % 2; val px = c % 2
                 for (i in 0 until n) { val y = i / gw; val x = i % gw; z[(c32 * H + 2 * y + py) * W + 2 * x + px] = x0[c * n + i] * sd + mu } }
+            if (own != null) return Vaes.decode(own, z, H, W)
             // the DSP's decoder, any size, when the bundle has it
             val tm = IntArray(32); Engine.vdecAny(vae, z, 32, H, W, tm)?.let { px -> Logs.add("  vae on the DSP: product ${tm[24] / 1000} (fill ${tm[29] / 1000}) norm ${tm[27] / 1000} add ${tm[28] / 1000} ms")
                 Engine.nofp16Info()?.let { Logs.add("  $it (vae)") }
@@ -103,6 +104,8 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
         return aux.linear(off, boff, N, K, x, m)
     }
 
+    /** [n] rows a part at a time (the first row, how many): the whole of a large picture's do not fit the Java heap twice */
+    private inline fun parts(n: Int, use: (Int, Int) -> Unit) { var r = 0; while (r < n) { val m = minOf(2048, n - r); use(r, m); r += m } }
     private fun rms(x: FloatArray, m: Int, n: Int, w: FloatArray?): FloatArray {
         val o = FloatArray(m * n)
         for (r in 0 until m) { var s = 0.0; for (c in 0 until n) { val v = x[r * n + c]; s += v * v }
@@ -222,8 +225,7 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
         val n = gh * gw; val l = rowsFor
         open(l)
         val tok = FloatArray(n * C); for (c in 0 until C) for (i in 0 until n) tok[i * C + c] = x[c * n + i]
-        val vid = lin("video_embedder", tok, n)
-        val seq = seqB!!.asFloatBuffer(); seq.put(vid); seq.put(txt, 0, t * D); while (seq.hasRemaining()) seq.put(0f); seq.rewind()
+        val seq = seqB!!.asFloatBuffer(); parts(n) { r, m -> seq.put(lin("video_embedder", tok.copyOfRange(r * C, (r + m) * C), m)) }; seq.put(txt, 0, t * D); while (seq.hasRemaining()) seq.put(0f); seq.rewind()
         // the RoPE tables are the same every step: filled once per size and text length
         val ropeKey = "$gh x $gw x $t x $l"
         if (ropeKey != ropeFor) {
@@ -238,12 +240,13 @@ class MossGen(private val dir: File, private val log: (String) -> Unit = {}) : A
         for (k in intArrayOf(1, 0, 2, 4, 3, 5)) tv.put(m, k * D, D); tv.rewind()          // the engine's order: scale, shift, gate (pre, post)
         Engine.withProgress({ eng!!.progress() }, 42, onBlock) {
             val r = ref; if (r != null && withRef) eng!!.stepRef(seq, tv, cosB, sinB, n + t, l, r, n, t, refStrength) else eng!!.step(seq, tv, cosB, sinB, n + t, l, 0, 0) }
-        val out = FloatArray(n * D); seq.rewind(); seq.get(out)
-        val hd = mods.second; val nw = vec("final_norm_video.weight")
-        val y = rms(out, n, D, nw); for (i in 0 until n) for (c in 0 until D) y[i * D + c] = y[i * D + c] * (1f + hd[D + c]) + hd[c]
-        val v = lin("final_linear_video", y, n)
-        val r = FloatArray(C * n); for (i in 0 until n) for (c in 0 until C) r[c * n + i] = v[i * C + c]
-        return r
+        val hd = mods.second; val nw = vec("final_norm_video.weight"); val res = FloatArray(C * n); seq.rewind()
+        parts(n) { r, m ->
+            val out = FloatArray(m * D); seq.get(out)
+            val y = rms(out, m, D, nw); for (i in 0 until m) for (c in 0 until D) y[i * D + c] = y[i * D + c] * (1f + hd[D + c]) + hd[c]
+            val v = lin("final_linear_video", y, m); for (i in 0 until m) for (c in 0 until C) res[c * n + r + i] = v[i * C + c]
+        }
+        return res
     }
 
     private var seqB: java.nio.ByteBuffer? = null; private var cosBB: java.nio.ByteBuffer? = null; private var sinBB: java.nio.ByteBuffer? = null; private var tvB: java.nio.ByteBuffer? = null

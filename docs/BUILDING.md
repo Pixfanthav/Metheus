@@ -9,7 +9,7 @@ For developers. To just use the app, install the APK instead.
    - prompt translation: `libllamacomp.so`, llama.cpp's `llama-completion` built with the NDK (MIT License).
    - YuE2 songs: `libyuesynth.so` (yue2.cpp's `yue-synth` with Kengine's `yue2/` patch), `libggml.so`, `libggml-base.so` and `libggml-cpu.so`.
    The libraries can be taken out of the APK (`lib/arm64-v8a/`). The engine in a released APK can be newer than the
-   public Kengine repository: the 8s Gen 4 and 8s Gen 3 support in 0.11.1 needs the APK's libraries.
+   public Kengine repository: the character reference for MOSS-Image (0.13.0) and SDXL in INT8 (0.13.2) need the APK's libraries.
 3. `./gradlew assembleGithubDebug`. `assembleStoreDebug` builds the app-store edition instead: it has no setting for
    pictures the content filter flagged and no "close other apps".
 

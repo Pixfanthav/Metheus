@@ -546,4 +546,18 @@
     <string name="tool_ready">"Todo listo. Revisa el prompt y pulsa «Generar»."</string>
     <string name="need_files">"%1$s aún no está en este teléfono. ¿Descargarlo ahora (%2$s)?"</string>
     <string name="edit_needs_picture">"Añade primero la imagen que quieres cambiar (hasta 3)."</string>
+    <string name="model_stand_in">"%1$s no está en este teléfono; se abrió %2$s."</string>
+    <string name="newer_version">"Ya está disponible la versión %1$s. Pulsa para abrir su página."</string>
+    <string name="tpl_add">"Añadir una plantilla de prompt"</string>
+    <string name="tpl_change">"Cambiar la plantilla"</string>
+    <string name="tpl_text">"Texto antes del prompt"</string>
+    <string name="tpl_tail">"Texto después del prompt (puede quedar vacío)"</string>
+    <string name="tpl_word">"Palabra clave"</string>
+    <string name="tpl_word_about">"Si el prompt contiene esta palabra, se quita y se añade esta plantilla. Funciona con el botón apagado y con los prompts que llegan por la API local de imágenes."</string>
+    <string name="vae_title">"VAE (MOSS-Image, FLUX.2 Klein)"</string>
+    <string name="vae_own">"El propio del modelo"</string>
+    <string name="vae_ready">"%1$s está listo: MOSS-Image y FLUX.2 Klein ahora decodifican con él."</string>
+    <string name="vae_failed">"%1$s no pudo decodificar esta imagen. Se usó el VAE propio del modelo."</string>
+    <string name="vae_file">"Añadir un VAE desde un archivo"</string>
+    <string name="vae_no_chip">"Este chip no puede usar un VAE importado."</string>
 </resources>

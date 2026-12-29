@@ -550,4 +550,18 @@
     <string name="tool_ready">"Everything is set. Check the prompt and tap Generate."</string>
     <string name="need_files">"%1$s is not on this phone yet. Download it now (%2$s)?"</string>
     <string name="edit_needs_picture">"Add the picture to change first (up to 3)."</string>
+    <string name="model_stand_in">"%1$s is not on this phone, so %2$s was opened."</string>
+    <string name="newer_version">"Version %1$s is out. Tap to open its page."</string>
+    <string name="tpl_add">"Add a prompt template"</string>
+    <string name="tpl_change">"Change the template"</string>
+    <string name="tpl_text">"Text before the prompt"</string>
+    <string name="tpl_tail">"Text after the prompt (may be empty)"</string>
+    <string name="tpl_word">"Keyword"</string>
+    <string name="tpl_word_about">"Where a prompt has this word, the word is taken out and this template is added. It works with the button off, and for prompts that come through the local image API."</string>
+    <string name="vae_title">"VAE (MOSS-Image, FLUX.2 Klein)"</string>
+    <string name="vae_own">"The model's own"</string>
+    <string name="vae_ready">"%1$s is ready: MOSS-Image and FLUX.2 Klein now decode with it."</string>
+    <string name="vae_failed">"%1$s could not decode this picture. The model's own VAE was used."</string>
+    <string name="vae_file">"Add a VAE from a file"</string>
+    <string name="vae_no_chip">"This chip cannot run an imported VAE."</string>
 </resources>

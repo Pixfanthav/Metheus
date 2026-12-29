@@ -341,7 +341,9 @@ class Engine private constructor(private var h: Long) : AutoCloseable {
             val a = arch(Chip.detect()) ?: return -1
             return nXlGen(a, dir, ctx, y, z, lh, lw, steps, cfg, object : XlStep { override fun step(i: Int, n: Int) = step(i, n) })
         }
-        fun xlVae(dir: String, z: FloatArray, lh: Int, lw: Int, rgb: FloatArray): Int { val a = arch(Chip.detect()) ?: return -1; return nXlVae(a, dir, z, lh, lw, rgb) }
+        fun xlVae(dir: String, z: FloatArray, lh: Int, lw: Int, rgb: FloatArray): Int { val a = arch(Chip.detect()) ?: return -1
+            val e = nXlVae(a, dir, z, lh, lw, rgb); if (e != 0xe) return e
+            Logs.add("the VAE's buffers did not go in (0xe): once more"); vdecDrop(); return nXlVae(a, dir, z, lh, lw, rgb) }
         /** [xlVae] at any size: whole up to [whole] px a side, else in overlapping tiles (16 latent cells, ramps), as [vdecAny] does; its
          *  DSP address space is 100 MB + 1536 B a pixel, so 1408 x 1408 is the most in one piece. z [C x lh x lw] ->
          *  rgb [3 x 8lh x 8lw] in -1..1; throws when the VAE stops */

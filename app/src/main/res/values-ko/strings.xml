@@ -546,4 +546,18 @@
     <string name="tool_ready">"준비됐습니다. 프롬프트를 확인하고 생성을 누르세요."</string>
     <string name="need_files">"%1$s 파일이 아직 이 폰에 없습니다. 지금 받을까요? (%2$s)"</string>
     <string name="edit_needs_picture">"바꿀 그림을 먼저 넣으세요 (최대 3장)."</string>
+    <string name="model_stand_in">"%1$s이(가) 이 폰에 없어 %2$s로 열었습니다."</string>
+    <string name="newer_version">"새 버전(%1$s)이 나왔습니다. 누르면 받는 페이지가 열립니다."</string>
+    <string name="tpl_add">"프롬프트 템플릿 추가"</string>
+    <string name="tpl_change">"템플릿 고치기"</string>
+    <string name="tpl_text">"프롬프트 앞에 붙일 글"</string>
+    <string name="tpl_tail">"프롬프트 뒤에 붙일 글(비워도 됨)"</string>
+    <string name="tpl_word">"키워드"</string>
+    <string name="tpl_word_about">"프롬프트에 이 단어를 쓰면 단어는 빠지고 이 템플릿이 붙습니다. 버튼이 꺼져 있어도 되고, 로컬 이미지 API로 온 프롬프트에도 적용됩니다."</string>
+    <string name="vae_title">"VAE (MOSS-Image, FLUX.2 Klein)"</string>
+    <string name="vae_own">"모델 기본"</string>
+    <string name="vae_ready">"%1$s 준비됨. 이제 MOSS-Image와 FLUX.2 Klein이 이 VAE로 디코딩합니다."</string>
+    <string name="vae_failed">"%1$s(으)로 디코딩하지 못해 모델 기본 VAE를 썼습니다."</string>
+    <string name="vae_file">"파일에서 VAE 추가"</string>
+    <string name="vae_no_chip">"이 칩에서는 가져온 VAE를 쓸 수 없습니다."</string>
 </resources>

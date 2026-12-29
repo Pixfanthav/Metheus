@@ -8,12 +8,14 @@ As far as we know, as of December 2026, Metheus-D is the first open-source app t
 
 Metheus-D is a technical demonstration. It offers fewer models than Metheus, it has been checked on only a few devices, and updates are not promised.
 
-[**Download the APK**](../../releases/tag/d-v0.2.0) · [**Source code**](https://github.com/Pixfanthav/Metheus-D) · [**Report a problem**](../../issues) · [**Comparison with other apps**](docs/RELATED-WORK-D.md)
+[**Download the APK**](../../releases/tag/d-v0.3.0) · [**Source code**](https://github.com/Pixfanthav/Metheus-D) · [**Report a problem**](../../issues) · [**Comparison with other apps**](docs/RELATED-WORK-D.md)
 
 ## Features
 
 * Anima Turbo and FLUX.2 Klein 4B Turbo, with their fp16 weights as they are.
-* The model is prepared for the NPU on the device itself, once. This adds up to about half a minute to the first picture.
+* FLUX.2 Klein edits pictures: up to three references, or one picture to start from.
+* LoRAs, several at a time.
+* The model is prepared for the NPU on the device itself, the first time a model and a kind of task are used. This adds up to about a minute and a half to that picture.
 * Pictures up to 1024×1024.
 * After the models are downloaded, the app works without internet. No account, no server.
 
@@ -26,6 +28,16 @@ So far Metheus-D has been checked on Galaxy tablets only, with the Dimensity 930
 |Dimensity 9300 series|Galaxy Tab S10+, S10 Ultra|works|works|
 |Dimensity 9400 series|Galaxy Tab S11, S11 Ultra|works|works|
 |Dimensity 9500 series|Galaxy Tab S12+, S12 Ultra|works|works|
+
+Seconds a step at 1024×1024, with the fp16 weights:
+
+|Chip|Tablet|Anima|Klein 4B|
+|---|---|---|---|
+|Dimensity 9300+|Galaxy Tab S10 series|7.4|11|
+|Dimensity 9400+|Galaxy Tab S11 Ultra|6.6|12.0|
+|Dimensity 9500|Galaxy Tab S12 Ultra|4.3|9.1|
+
+These were measured on a cool device. A long run makes it warm and slower: after about two hours of continuous use, the 9500 tablet took 14 seconds a step with Klein.
 
 Other Dimensity chips, and devices from other makers, are not tested. If you try one, please share the log (see below), whether or not an image was generated.
 

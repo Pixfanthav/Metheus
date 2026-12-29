@@ -546,4 +546,18 @@
     <string name="tool_ready">"Всё готово. Проверьте промпт и нажмите «Создать»."</string>
     <string name="need_files">"%1$s ещё нет на этом телефоне. Скачать сейчас (%2$s)?"</string>
     <string name="edit_needs_picture">"Сначала добавьте изображение, которое нужно изменить (до 3)."</string>
+    <string name="model_stand_in">"%1$s нет на этом телефоне, открыта %2$s."</string>
+    <string name="newer_version">"Вышла версия %1$s. Нажмите, чтобы открыть её страницу."</string>
+    <string name="tpl_add">"Добавить шаблон промпта"</string>
+    <string name="tpl_change">"Изменить шаблон"</string>
+    <string name="tpl_text">"Текст перед промптом"</string>
+    <string name="tpl_tail">"Текст после промпта (можно оставить пустым)"</string>
+    <string name="tpl_word">"Ключевое слово"</string>
+    <string name="tpl_word_about">"Если в промпте есть это слово, оно убирается и добавляется этот шаблон. Работает и при выключенной кнопке, и для промптов из локального API изображений."</string>
+    <string name="vae_title">"VAE (MOSS-Image, FLUX.2 Klein)"</string>
+    <string name="vae_own">"Собственный VAE модели"</string>
+    <string name="vae_ready">"%1$s готов: MOSS-Image и FLUX.2 Klein теперь декодируют с ним."</string>
+    <string name="vae_failed">"Не удалось декодировать изображение с %1$s. Использован собственный VAE модели."</string>
+    <string name="vae_file">"Добавить VAE из файла"</string>
+    <string name="vae_no_chip">"Этот чип не поддерживает импортированный VAE."</string>
 </resources>

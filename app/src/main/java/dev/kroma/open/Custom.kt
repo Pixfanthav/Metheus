@@ -203,11 +203,13 @@ object Custom {
             val stopper = Thread { try { while (pr.isAlive) { if (stop()) { end(); break }; Thread.sleep(300) } } catch (_: InterruptedException) {} }.apply { isDaemon = true; start() }
             pr.inputStream.bufferedReader().forEachLine { l ->
                 tail.addLast(l); if (tail.size > 4) tail.removeFirst()
+                if (l.trim() == "CV1") kind = Vaes.KIND      // a VAE's decoder, no blocks to count
                 Regex("(\\d+) blocks").find(l)?.let { nb = it.groupValues[1].toInt(); kind = kindOfLine(l); progress(0, nb) }
                 if (l.startsWith("block ") && l.contains("done")) progress(++done, nb)
             }
             val code = pr.waitFor(); stopper.join(1000)
             if (stop()) throw InterruptedException()
+            if (code == 0 && kind == Vaes.KIND) { Vaes.adopt(models, out, name).let { Advanced.setCustom(Vaes.KIND, it) }; dir.deleteRecursively(); return kind }
             if (code != 0 || nb == 0 || done < nb) throw IllegalStateException(tail.joinToString(" / ").ifEmpty { "converter exit $code" })
             // a FLUX.2 Klein conversion: klein.txt ("klein nd ns kD") says the width, 4096 is the 9B
             if (kind == "klein") {   // unreadable: an error, not a 9B quietly recorded as the 4B

@@ -546,4 +546,18 @@
     <string name="tool_ready">"Tout est prêt. Vérifiez le prompt puis touchez « Générer »."</string>
     <string name="need_files">"%1$s n’est pas encore sur ce téléphone. Télécharger maintenant (%2$s) ?"</string>
     <string name="edit_needs_picture">"Ajoutez d’abord l’image à modifier (jusqu’à 3)."</string>
+    <string name="model_stand_in">"%1$s n\'est pas sur ce téléphone, %2$s a été ouvert."</string>
+    <string name="newer_version">"La version %1$s est sortie. Touchez pour ouvrir sa page."</string>
+    <string name="tpl_add">"Ajouter un modèle de prompt"</string>
+    <string name="tpl_change">"Modifier le modèle de prompt"</string>
+    <string name="tpl_text">"Texte avant le prompt"</string>
+    <string name="tpl_tail">"Texte après le prompt (peut rester vide)"</string>
+    <string name="tpl_word">"Mot-clé"</string>
+    <string name="tpl_word_about">"Si le prompt contient ce mot, il est retiré et ce modèle est ajouté. Cela marche aussi quand le bouton est éteint et pour les prompts reçus par l'API locale d'images."</string>
+    <string name="vae_title">"VAE (MOSS-Image, FLUX.2 Klein)"</string>
+    <string name="vae_own">"Celui du modèle"</string>
+    <string name="vae_ready">"%1$s est prêt : MOSS-Image et FLUX.2 Klein décodent maintenant avec lui."</string>
+    <string name="vae_failed">"%1$s n’a pas pu décoder cette image. Le VAE du modèle a été utilisé."</string>
+    <string name="vae_file">"Ajouter un VAE depuis un fichier"</string>
+    <string name="vae_no_chip">"Cette puce ne peut pas utiliser un VAE importé."</string>
 </resources>

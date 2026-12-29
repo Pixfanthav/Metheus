@@ -6,9 +6,9 @@
 
 Metheus(예전 이름 Kroma)는 Snapdragon 폰의 NPU로 이미지 생성 모델을 돌리는 안드로이드 앱입니다. 이미지 모델들을 fp16 가중치 그대로 돌릴 수 있고, 더 빠르게 돌리고 싶으면 INT8로 바꿔 쓸 수 있습니다. 프롬프트와 생성한 이미지는 외부로 전송되지 않습니다.
 
-0.12.0은 베타입니다. 확인한 기기가 많지 않으니 문제가 생기면 알려 주세요.
+0.13.2는 베타입니다. 확인한 기기가 많지 않으니 문제가 생기면 알려 주세요.
 
-[**Snapdragon용 다운로드**](../../releases/latest) · [**MediaTek용 다운로드**](../../releases/tag/d-v0.2.0) · [**작동 방식**](docs/HOW_IT_WORKS.md) · [**문제 신고**](../../issues)
+[**Snapdragon용 다운로드**](../../releases/latest) · [**MediaTek용 다운로드**](../../releases/tag/d-v0.3.0) · [**작동 방식**](docs/HOW_IT_WORKS.md) · [**문제 신고**](../../issues)
 
 ![Metheus로 만든 이미지](docs/showcase.jpg)
 
@@ -17,10 +17,13 @@ Metheus(예전 이름 Kroma)는 Snapdragon 폰의 NPU로 이미지 생성 모델
 ## 특징
 
 * fp16 원본이 기본이며, INT8(절반 용량, 더 빠름)이나 Q4로 바꿔 쓸 수 있습니다.
+* 최대 2048×2048까지 생성합니다(Krea 2 fp16은 1536×1536, NPU 메모리가 작은 폰은 1408×1408까지).
 * Anima Turbo는 1.1이 기본이며, 1.0과 1.2를 골라 쓸 수 있습니다.
-* .safetensors·.gguf 파인튠은 폰에서 바로 변환합니다.
+* .safetensors·.gguf 파인튠은 폰에서 바로 변환합니다. FLUX.2 VAE도 같은 방법으로 가져와 MOSS-Image와 FLUX.2 Klein에 쓸 수 있습니다.
 * LoRA(LoKr·DoRA 포함)는 파일이나 Civitai·Hugging Face 브라우저로 넣으며, 런타임 방식으로 적용합니다(최대 4096랭크, SDXL 512랭크).
 * txt2img, img2img, 인페인팅(눌러서 물체를 마스크로 선택), 아웃페인팅, ×2 업스케일, FLUX.2 Klein 참조 편집(최대 3장)을 지원합니다.
+* Mage-Flow로 이미지 1~3장을 문장으로 편집합니다. 모든 이미지 모델의 화면에서 쓸 수 있습니다.
+* 자주 쓰는 프롬프트 조각을 템플릿으로 저장해 두고, 눌러서 켜고 끄거나 키워드로 불러옵니다.
 * YuE2로 스타일과 가사를 넣어 보컬이 있는 곡을 만듭니다.
 * 로컬 이미지 API(127.0.0.1:8081)로 SillyTavern 등 폰 안의 다른 앱이 이미지를 요청할 수 있습니다.
 * 한·일·중·러 프롬프트를 폰 안에서 영어로 번역하고, Danbooru 태그를 추천합니다.
@@ -42,13 +45,14 @@ Metheus(예전 이름 Kroma)는 Snapdragon 폰의 NPU로 이미지 생성 모델
 |FLUX.2 Klein 9B Turbo|더 정확한 참조 이미지 편집|FLUX Non-Commercial License|
 |MOSS-Image Turbo|실사, 애니메이션 일러스트|Apache 2.0|
 |Z-Image Turbo|실사|Apache 2.0|
+|Mage-Flow Edit-Turbo|문장으로 이미지 편집|MIT|
 |YuE2|가사가 있는 곡|CC BY-NC 4.0|
 
 ## 지원 기기
 
 RAM 12GB 이상인 Snapdragon 폰을 권장하며, RAM 8GB 기기에선 테스트되지 않았습니다. 이미지 모델은 앱의 자체 NPU 엔진인 [Kengine](https://github.com/Pixfanthav/Kengine)으로 돌며, 칩 제조사의 AI 런타임이나 SDK를 쓰지 않습니다.
 
-Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원합니다. 8s Gen 4·8s Gen 3 폰은 INT8 전용 경로로 Anima, MOSS-Image, FLUX.2 Klein, Krea 2를 지원하고, Z-Image는 1408×1408까지 시험 지원합니다. 7 Gen 4 폰은 같은 INT8 전용 경로로 같은 모델을 시험 지원합니다. 7+ Gen 3 폰은 Anima만 시험 지원합니다. 이 칩들에서는 SDXL·업스케일·YuE2를 제공하지 않으며, 7+ Gen 3에서는 Z-Image도 제공하지 않습니다. 시험 지원 칩은 아직 실기기에서 확인하지 못했습니다. 써 보신 분은 이미지 생성 여부에 관계없이 설정 → 로그 보내기로 로그를 공유해 주세요.
+Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원합니다. 8s Gen 4·8s Gen 3 폰은 INT8 전용 경로로 Anima, MOSS-Image, FLUX.2 Klein, Krea 2를 지원하고, Z-Image(1408×1408까지)와 SDXL INT8은 시험 지원합니다. 7 Gen 4 폰은 같은 INT8 전용 경로로 같은 모델을 시험 지원합니다. 7+ Gen 3 폰은 Anima만 시험 지원합니다. 이 칩들에서는 업스케일·YuE2를 제공하지 않으며, 7+ Gen 3에서는 Z-Image와 SDXL도 제공하지 않습니다. 시험 지원 칩은 아직 실기기에서 확인하지 못했습니다. 써 보신 분은 이미지 생성 여부에 관계없이 설정 → 로그 보내기로 로그를 공유해 주세요.
 
 별도 판인 Metheus-D는 MediaTek Dimensity 9300 시리즈, 9400 시리즈, 9500 시리즈 기기의 NPU에서 Anima Turbo와 FLUX.2 Klein 4B Turbo를 돌립니다(Galaxy 태블릿의 9300+, 9400+, 9500에서 확인). 기술 실증판이며 자세한 내용은 [Metheus-D](README-D.md)를 보세요.
 
@@ -74,7 +78,7 @@ Snapdragon 8 Gen 5 폰은 8 Elite Gen 5와 같은 엔진으로 시험 지원합�
 |Snapdragon 8 Gen 3|Galaxy S24 Ultra 등|25.1초|18.1초||49.3초||50.3초|
 |Snapdragon 8 Gen 2|Galaxy S23 시리즈 등|32.9초|24.6초|44.7초|1분 4.9초|1분 54.0초||
 
-빈칸은 미측정 항목입니다. 발열이 있으면 더 느려질 수 있습니다. SDXL은 fp16만 지원합니다. Z-Image는 텍스트 인코더를 Q8로만 제공하며, 그 상태로 측정했습니다.
+빈칸은 미측정 항목입니다. 발열이 있으면 더 느려질 수 있습니다. SDXL INT8은 Snapdragon 8 Gen 2에서 25스텝에 1분 48.0초 걸립니다. Z-Image는 텍스트 인코더를 Q8로만 제공하며, 그 상태로 측정했습니다.
 
 YuE2는 곡이 길수록 시간이 크게 늘어납니다. Snapdragon 8 Gen 2(Galaxy S23 Ultra), 32스텝, Q8 기준:
 
@@ -112,6 +116,7 @@ Metheus는 아래 모델과 도구를 바탕으로 만들었습니다. 전체 �
 * [SDXL 1.0](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0), Stability AI / 텍스트 인코더: CLIP(OpenAI), OpenCLIP(LAION) / fp16 VAE 수정: Ollin Boer Bohan
 * [FLUX.2 Klein](https://huggingface.co/black-forest-labs), Black Forest Labs
 * [MOSS-Image](https://huggingface.co/OpenMOSS-Team), OpenMOSS Team / [HaDeS MOSS Turbo](https://github.com/Devildonia/HaDeS-MOSS-Suite), HaDeS
+* [Mage-Flow](https://huggingface.co/Comfy-Org/Mage-Flow), Microsoft, Comfy-Org 배포본 / MOSS-Image 캐릭터 참조: [SnapRef Moss v4](https://huggingface.co/0ppxnhximxr/SnapRef-Moss-v4), ArcAnima
 * [Z-Image](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo), Tongyi-MAI / VAE: [FLUX.1 오토인코더](https://huggingface.co/black-forest-labs/FLUX.1-schnell), Black Forest Labs
 * [YuE2](https://huggingface.co/m-a-p), M-A-P
 * 텍스트 인코더: [Qwen3, Qwen3-VL, Qwen3.5](https://huggingface.co/Qwen), Alibaba Cloud / VAE: [Qwen-Image VAE](https://huggingface.co/Qwen/Qwen-Image), Alibaba Cloud

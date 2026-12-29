@@ -15,7 +15,7 @@ import kotlin.concurrent.thread
 /**
  * The model files and how they get onto the phone.
  *
- * A model server is any static file host with a manifest.json at its root (the maintainers' tools write it; the published one is in the Kroma-Shared repository):
+ * A model server is any static file host with a manifest.json at its root (the maintainers' tools write it; the published one is in the Metheus-Shared repository):
  *   "packs": what the user can tick -- models (at least one is needed) and options -- each with the "groups"
  *            it is made of, so a size can be broken down on screen
  *   "base" : the groups of the files every pack needs (VAE, content classifier, tokenizer)
@@ -60,7 +60,10 @@ class Models(private val ctx: Context) {
         val stamp = f.lastModified(); val len = f.length()
         mCache?.let { (t, n, j) -> if (t == stamp && n == len) return j }
         val t = System.currentTimeMillis()
-        return runCatching { JSONObject(f.readText()) }.getOrNull()?.takeIf { it.has("packs") }?.also { mCache = Triple(stamp, len, it)
+        return runCatching { JSONObject(f.readText()) }.getOrNull()?.takeIf { it.has("packs") }?.also {
+            // SDXL's INT8 set has a name of its own: the app before 0.13.2 cannot run it
+            it.optJSONObject("sets")?.let { s -> s.optJSONArray("sdxl~xi8")?.let { v -> s.put("sdxl~i8", v) } }
+            mCache = Triple(stamp, len, it)
             Logs.add("manifest read · ${len / 1024} KB · ${System.currentTimeMillis() - t} ms") }
     }
     private fun groups(a: org.json.JSONArray) = (0 until a.length()).map { a.getJSONObject(it).let { o -> Group(o.getString("g"), tr(o.getString("name"), o.optString("name_ko", o.getString("name")))) } }
@@ -72,9 +75,9 @@ class Models(private val ctx: Context) {
         .filter { p -> Chip.detect()?.animaOnly != true || p.id == "anima" || (!p.isModel && p.id != "upscale") }
         // Z-Image: checked on 8 Gen 2 and 8 Elite Gen 5 only
         .filter { p -> p.id != "zimage" || ZImageGen.chipOk(Chip.detect()) }
-        // 8s Gen 4 and 8s Gen 3 run on the int8-only path: SDXL stopped the DSP there (forced test on 8 Gen 2), the upscaler and
-        // the song model were not run on it, so they stay off until they are
-        .filter { p -> Chip.detect()?.noFp16 != true || (!p.id.startsWith("sdxl") && p.id != "upscale" && p.id != "yue") }
+        // 8s Gen 4 and 8s Gen 3 run on the int8-only path: SDXL only where the manifest has its INT8 set; its extras, the upscaler
+        // and the song model were not run on it, so they stay off until they are
+        .filter { p -> Chip.detect()?.noFp16 != true || p.id == "sdxl" && manifest()?.optJSONObject("sets")?.has("sdxl~i8") == true || (!p.id.startsWith("sdxl") && p.id != "upscale" && p.id != "yue") }
     /** the pack's one weight format when it comes in no other ("fmt" of a "packs2" entry) */
     private fun oneFmt(id: String): String? = manifest()?.let { packObjs(it, LEVEL) }?.firstOrNull { it.getString("id") == id }?.optString("fmt")?.takeIf { it.isNotEmpty() }
     fun baseGroups(): List<Group> = manifest()?.optJSONArray("base")?.let { groups(it) } ?: emptyList()
@@ -198,6 +201,10 @@ class Models(private val ctx: Context) {
         return cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
+    /** The app's newest version by the saved manifest ("app": {package: {"code", "name", "url"}}): its name and page, or null when this one is as new */
+    fun newerApp(): Pair<String, String>? = manifest()?.optJSONObject("app")?.optJSONObject(BuildConfig.APPLICATION_ID)
+        ?.takeIf { it.optInt("code") > BuildConfig.VERSION_CODE }?.let { it.optString("name") to it.optString("url") }?.takeIf { it.second.startsWith("https://github.com/Pixfanthav/") }
+
     /** Reads the server's manifest and saves it; [offered] and [needed] answer from the saved copy. */
     fun fetchManifest() {
         val text = (URL(viaMirror("$server/manifest.json")).openConnection() as HttpURLConnection).run {
@@ -301,8 +308,8 @@ class Models(private val ctx: Context) {
             throw IllegalStateException(ctx.getString(R.string.storage_unavailable))
         }
         /** where manifest.json is, per NPU generation (Chip.tag): the engine's files are the same for every chip, so one shared repository
-         *  (Kroma-Shared, VAE, filter, tokenizers, translation) whose manifest points at each model's own repository. 8 Gen 1 is not supported. */
-        private const val HUB = "https://huggingface.co/Pixfanthav/Kroma-Shared/resolve/main"
+         *  (Metheus-Shared, VAE, filter, tokenizers, translation) whose manifest points at each model's own repository. 8 Gen 1 is not supported. */
+        private const val HUB = "https://huggingface.co/Pixfanthav/Metheus-Shared/resolve/main"
         /** which of the list's "packs2" this app can run: an entry's "min" is at most this (13: 0.13, 100: 1.0) */
         const val LEVEL = 13
         private val EDIT = listOf("edit2")

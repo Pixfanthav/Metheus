@@ -546,4 +546,18 @@
     <string name="tool_ready">"Alles ist eingestellt. Prompt prüfen und auf „Erzeugen“ tippen."</string>
     <string name="need_files">"%1$s ist noch nicht auf diesem Telefon. Jetzt herunterladen (%2$s)?"</string>
     <string name="edit_needs_picture">"Füge zuerst das Bild hinzu, das geändert werden soll (bis zu 3)."</string>
+    <string name="model_stand_in">"%1$s ist nicht auf diesem Telefon, %2$s wurde geöffnet."</string>
+    <string name="newer_version">"Version %1$s ist erschienen. Tippen öffnet die Seite."</string>
+    <string name="tpl_add">"Prompt-Vorlage hinzufügen"</string>
+    <string name="tpl_change">"Vorlage ändern"</string>
+    <string name="tpl_text">"Text vor dem Prompt"</string>
+    <string name="tpl_tail">"Text nach dem Prompt (kann leer bleiben)"</string>
+    <string name="tpl_word">"Schlüsselwort"</string>
+    <string name="tpl_word_about">"Steht dieses Wort im Prompt, wird es entfernt und diese Vorlage ergänzt. Das gilt auch bei ausgeschalteter Taste und für Prompts über die lokale Bild-API."</string>
+    <string name="vae_title">"VAE (MOSS-Image, FLUX.2 Klein)"</string>
+    <string name="vae_own">"Eigenes des Modells"</string>
+    <string name="vae_ready">"%1$s ist bereit: MOSS-Image und FLUX.2 Klein dekodieren jetzt damit."</string>
+    <string name="vae_failed">"%1$s konnte dieses Bild nicht dekodieren. Das eigene VAE des Modells wurde verwendet."</string>
+    <string name="vae_file">"VAE aus einer Datei hinzufügen"</string>
+    <string name="vae_no_chip">"Dieser Chip kann kein importiertes VAE ausführen."</string>
 </resources>

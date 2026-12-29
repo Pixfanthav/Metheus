@@ -6,9 +6,9 @@
 
 Metheus (formerly Kroma) is an Android app that runs image generation models on the NPU of Snapdragon phones. It can run the image models with their fp16 weights as they are, or in INT8 when you want them faster. Prompts and generated images are never sent outside the phone.
 
-0.13.0 is a beta: it has been checked on only a few phones, so please report what goes wrong.
+0.13.2 is a beta: it has been checked on only a few phones, so please report what goes wrong.
 
-[**Download for Snapdragon**](../../releases/latest) · [**Download for MediaTek**](../../releases/tag/d-v0.2.0) · [**Download for some Galaxy phones**](README-E.md) · [**How it works**](docs/HOW_IT_WORKS.md) · [**Report a problem**](../../issues)
+[**Download for Snapdragon**](../../releases/latest) · [**Download for MediaTek**](../../releases/tag/d-v0.3.0) · [**Download for some Galaxy phones**](README-E.md) · [**How it works**](docs/HOW_IT_WORKS.md) · [**Report a problem**](../../issues)
 
 ![Images made with Metheus](docs/showcase.jpg)
 
@@ -19,9 +19,11 @@ Metheus (formerly Kroma) is an Android app that runs image generation models on 
 * The original fp16 weights are the default; INT8 (half the size, faster) or Q4 are there to switch to.
 * Pictures up to 2048×2048 (Krea 2 in fp16 up to 1536×1536; phones with less NPU memory up to 1408×1408).
 * Anima Turbo comes in 1.1 by default, with 1.0 and 1.2 to choose from.
-* .safetensors and .gguf fine-tunes are converted on the phone.
+* .safetensors and .gguf fine-tunes are converted on the phone. A FLUX.2 VAE can be brought in the same way for MOSS-Image and FLUX.2 Klein.
 * LoRAs (LoKr and DoRA included) come from a file or the Civitai and Hugging Face browsers, and are applied at run time (rank up to 4096, 512 for SDXL).
 * txt2img, img2img, inpainting (a tap picks a thing for the mask), outpainting, ×2 upscale, and FLUX.2 Klein editing with up to 3 reference images.
+* Mage-Flow edits 1 to 3 pictures from an instruction, on the screen of every picture model.
+* Prompt templates: pieces of prompt you save, switched on and off with a tap or called with a keyword.
 * YuE2 makes songs with vocals from a style and lyrics.
 * A local picture API (127.0.0.1:8081) lets SillyTavern and other apps on the phone ask for pictures.
 * Korean, Japanese, Chinese and Russian prompts are translated to English on the phone, and Danbooru tags are suggested.
@@ -43,13 +45,14 @@ You choose the models to download inside the app, and it shows the size before d
 |FLUX.2 Klein 9B Turbo|more accurate editing with reference images|FLUX Non-Commercial License|
 |MOSS-Image Turbo|photorealism, anime illustration|Apache 2.0|
 |Z-Image Turbo|photorealism|Apache 2.0|
+|Mage-Flow Edit-Turbo|editing a picture from an instruction|MIT|
 |YuE2|songs with lyrics|CC BY-NC 4.0|
 
 ## Supported phones
 
 A Snapdragon phone with 12 GB of RAM or more is recommended; phones with 8 GB have not been tested. The image models run on the app's own NPU engine, [Kengine](https://github.com/Pixfanthav/Kengine), without a chip maker's AI runtime or SDK.
 
-Snapdragon 8 Gen 5 phones have trial support on the same engine as the 8 Elite Gen 5. 8s Gen 4 and 8s Gen 3 phones are supported on an INT8-only path for Anima, MOSS-Image, FLUX.2 Klein and Krea 2, and have trial support for Z-Image up to 1408×1408. 7 Gen 4 phones have trial support for the same models on the same path. 7+ Gen 3 phones have trial support for Anima only. SDXL, the upscaler and YuE2 are not offered on these chips, and Z-Image is not offered on 7+ Gen 3. The trial chips have not been confirmed on a real phone yet. If you try one, please share the log with Settings → Send the log, whether or not an image was generated.
+Snapdragon 8 Gen 5 phones have trial support on the same engine as the 8 Elite Gen 5. 8s Gen 4 and 8s Gen 3 phones are supported on an INT8-only path for Anima, MOSS-Image, FLUX.2 Klein and Krea 2, and have trial support for Z-Image up to 1408×1408 and for SDXL in INT8. 7 Gen 4 phones have trial support for the same models on the same path. 7+ Gen 3 phones have trial support for Anima only. The upscaler and YuE2 are not offered on these chips, and Z-Image and SDXL are not offered on 7+ Gen 3. The trial chips have not been confirmed on a real phone yet. If you try one, please share the log with Settings → Send the log, whether or not an image was generated.
 
 Metheus-D, a separate edition, runs Anima Turbo and FLUX.2 Klein 4B Turbo on the NPU of MediaTek Dimensity 9300 series, 9400 series and 9500 series devices (checked on Galaxy tablets with the 9300+, 9400+ and 9500). It is a technical demonstration: see [Metheus-D](README-D.md).
 
@@ -77,7 +80,7 @@ Time for one 1024×1024 image:
 |Snapdragon 8 Gen 3|Galaxy S24 Ultra etc.|25.1 s|18.1 s||49.3 s||50.3 s|
 |Snapdragon 8 Gen 2|Galaxy S23 series etc.|32.9 s|24.6 s|44.7 s|1 min 4.9 s|1 min 54.0 s||
 
-Blank cells were not measured. Heat can make it slower. SDXL is fp16 only. Z-Image was measured with its text encoder in Q8, the only form it comes in.
+Blank cells were not measured. Heat can make it slower. SDXL in INT8 takes 1 min 48.0 s for 25 steps on the Snapdragon 8 Gen 2. Z-Image was measured with its text encoder in Q8, the only form it comes in.
 
 YuE2 takes much longer for a longer song. Times on a Snapdragon 8 Gen 2 (Galaxy S23 Ultra), 32 steps, Q8:
 

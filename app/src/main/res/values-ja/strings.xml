@@ -546,4 +546,18 @@
     <string name="tool_ready">"準備ができました。プロンプトを確認して「生成」を押してください。"</string>
     <string name="need_files">"%1$s はまだこの端末にありません。今ダウンロードしますか？（%2$s）"</string>
     <string name="edit_needs_picture">"変更する画像を先に追加してください（最大3枚）。"</string>
+    <string name="model_stand_in">"%1$s がこの端末にないため、%2$s で開きました。"</string>
+    <string name="newer_version">"新しいバージョン %1$s が公開されています。タップするとページを開きます。"</string>
+    <string name="tpl_add">"プロンプトテンプレートを追加"</string>
+    <string name="tpl_change">"テンプレートを編集"</string>
+    <string name="tpl_text">"プロンプトの前に付ける文"</string>
+    <string name="tpl_tail">"プロンプトの後に付ける文(空でも可)"</string>
+    <string name="tpl_word">"キーワード"</string>
+    <string name="tpl_word_about">"プロンプトにこの語があると、語は取り除かれ、このテンプレートが加わります。ボタンがオフでも、ローカル画像APIから届いたプロンプトでも働きます。"</string>
+    <string name="vae_title">"VAE (MOSS-Image, FLUX.2 Klein)"</string>
+    <string name="vae_own">"モデル標準"</string>
+    <string name="vae_ready">"%1$s の準備ができました。MOSS-Image と FLUX.2 Klein はこの VAE でデコードします。"</string>
+    <string name="vae_failed">"%1$s でデコードできなかったため、モデル標準の VAE を使いました。"</string>
+    <string name="vae_file">"ファイルからVAEを追加"</string>
+    <string name="vae_no_chip">"このチップでは取り込んだ VAE を使えません。"</string>
 </resources>

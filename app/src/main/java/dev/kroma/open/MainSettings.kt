@@ -131,6 +131,9 @@ internal fun MainActivity.storageCard(): View {
             // MOSS-Image's character reference: the adapter's files and the picture read last, fetched and made again when needed
             SnapRef.dir(models.root).takeIf { it.isDirectory && size(it) > 0 }?.let { d -> val b = size(d); val n = tr(R.string.moss_ref_storage)
                 secs.add(Sec("moss", n, listOf(Triple(SnapRef.NAME, b, { ask(n, b) { d.deleteRecursively(); Logs.add("snapref deleted"); fill() } })))) }
+            Vaes.list(models.root).map { d -> val b = size(d)
+                Triple(d.name + if (Vaes.chosen(models.root) == d) "  ·  " + tr(R.string.in_use_2) else "", b, { ask(d.name, b) { if (Advanced.custom(Vaes.KIND) == d.name) Advanced.setCustom(Vaes.KIND, "")
+                    d.deleteRecursively(); Logs.add("vae deleted"); fill() } }) }.takeIf { it.isNotEmpty() }?.let { secs.add(Sec("moss", tr(R.string.vae_title), it)) }
             // the pictures kept in the app: those already in the gallery or a file, and those not saved anywhere yet
             val done = Pictures.saved(this); val (savedPics, newPics) = Pictures.all(this).partition { it.name in done }
             val pics = listOf(savedPics to R.string.pictures_saved_elsewhere, newPics to R.string.pictures_not_saved).filter { it.first.isNotEmpty() }.map { (fs, label) ->
@@ -393,8 +396,8 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
     val samplers = Advanced.samplers()
     // as lists that open from one row each: chips filled the screen once there were more than a few
     val samplerRow = dropdown(tr(R.string.adv_sampler), samplers.map { samplerLabel(it) }, samplers.indexOf(Advanced.sampler), samplers.map { Advanced.samplerHint(it) }) { Advanced.sampler = samplers[it] }.first
-    val scheds = Advanced.schedulers()
-    val schedRow = dropdown(tr(R.string.adv_scheduler), scheds.map { Advanced.schedLabel(it) }, scheds.indexOf(Advanced.scheduler)) { Advanced.scheduler = scheds[it] }.first
+    val scheds = Advanced.schedulers(); var shiftOn: (() -> Unit)? = null
+    val schedRow = dropdown(tr(R.string.adv_scheduler), scheds.map { Advanced.schedLabel(it) }, scheds.indexOf(Advanced.scheduler)) { Advanced.scheduler = scheds[it]; shiftOn?.invoke() }.first
     // a slider with a label that shows its value: v = from + step * position
     fun slider(label: (Float) -> String, from: Float, step: Float, count: Int, now: Float, save: (Float) -> Unit): Pair<TextView, SeekBar> {
         val tv = note(label(now))
@@ -407,6 +410,8 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
         return tv to sb
     }
     val (shiftTv, shiftSb) = slider({ tr(R.string.adv_shift, "%.1f".format(it)) }, 1f, 0.5f, 18, Advanced.shift) { Advanced.shift = it }
+    // a model's own schedule takes no shift: the slider rests until another is picked
+    shiftOn = { val u = Advanced.scheduler !in Advanced.OWN; shiftSb.isEnabled = u; shiftSb.alpha = if (u) 1f else 0.35f; shiftTv.alpha = shiftSb.alpha }; shiftOn?.invoke()
     val (cfgTv, cfgSb) = slider({ tr(R.string.adv_cfg, "%.1f".format(it)) }, 1f, 0.5f, 18, Advanced.cfg) { Advanced.cfg = it }
     // side by side, each under its own value
     fun half(tv: TextView, sb: SeekBar) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; tv.setPadding(px(14), 0, 0, px(6)); addView(tv); addView(sb) }
@@ -417,7 +422,7 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
     if (loraModel == "yue")
         return column(note(tr(R.string.this_model_samples_in_its_own)),
             graphBtn, heatBtn, stopBtn)
-    val ownLoop = loraModel == "klein" || loraModel == "klein9" || loraModel == "sdxl"
+    val ownLoop = loraModel == "sdxl"
     return column(*listOfNotNull(note(tr(R.string.adv_help)),
         when (loraModel) {
             "moss" -> Custom.isFineTune(models.root, "moss").let { ft -> val m = Advanced.custom("moss")
@@ -429,7 +434,7 @@ internal fun MainActivity.extendedPanel(rebuild: () -> Unit): LinearLayout {
             "klein", "klein9", "zimage", "sdxl" -> null          // no per-model line: the Anima wording would be wrong for them
             else -> note(tr(R.string.these_apply_to_anima_a_turbo))
         },
-        // Klein and SDXL run their own sampling loops: only CFG and the negative apply to them
+        // SDXL runs its own sampling loop: only CFG and the negative apply to it
         *(if (ownLoop) arrayOf<View>(half(cfgTv, cfgSb)) else arrayOf(samplerRow, schedRow, row(half(shiftTv, shiftSb), half(cfgTv, cfgSb)))),
         // the turbo line is Anima's own: under another model it read as if that model were made for 1 too
         note(tr(R.string.adv_cfg_help) + if (loraModel == "anima") " " + tr(R.string.adv_cfg_anima) else ""), graphBtn, heatBtn, stopBtn,
@@ -530,8 +535,9 @@ internal fun MainActivity.applyPictureMeta(text: String) {
     val e = prefs.edit(); val got = ArrayList<String>()
     if (m.isNotEmpty()) { e.putString("model", m); got.add(m) }
     // a fixed prompt in the picture: back into that model's box, and out of the prompt (it would go in twice otherwise)
-    val fx = o.optString("fixed_prompt")
-    if (fx.isNotEmpty() && m.isNotEmpty()) { e.putString("fixed_prompt_$m", fx); got.add("fixed prompt") }
+    // the text after the prompt stays in the prompt that is put back; the templates are off, or it would be added again
+    val fx = o.optString("fixed_prompt"); val ft = o.optString("fixed_tail"); if (ft.isNotEmpty() && m.isNotEmpty()) e.remove(Template.onKey(m))
+    if (fx.isNotEmpty() && m.isNotEmpty()) { e.putString("fixed_prompt_$m", fx).remove(Template.onKey(m)); got.add("fixed prompt") }
     (o.optString("prompt_original").ifEmpty { o.optString("prompt") }).let { p -> if (fx.isNotEmpty() && p.startsWith(fx)) p.removePrefix(fx).removePrefix(",").trim() else p }
         .takeIf { it.isNotEmpty() }?.let { e.putString("prompt", it); got.add("prompt") }
     if (o.has("steps") && !o.has("references")) { e.putInt("steps", o.optInt("steps")); got.add("steps") }

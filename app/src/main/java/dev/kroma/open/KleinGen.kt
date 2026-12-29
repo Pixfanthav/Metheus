@@ -74,6 +74,13 @@ class KleinGen(private val dir: File, private val log: (String) -> Unit = {}) : 
             val e = Math.exp(mu)
             return DoubleArray(steps + 1) { i -> if (i == steps) 0.0 else { val s = 1.0 - i * (1.0 - 1.0 / steps) / maxOf(steps - 1, 1); e / (e + (1.0 / s - 1.0)) } }
         }
+        /** The schedule a run takes for [n] picture tokens: "klein" is the release's own ([sigmas], which follows the size), the other names
+         *  [Sched]'s with [shift]. uni_pc takes one step more and drops the sigma before the last, as [Sched.forSampler]. */
+        fun schedule(n: Int, steps: Int, sampler: String, scheduler: String, shift: Double): DoubleArray {
+            if (scheduler != "klein") return Sched.forSampler(sampler, steps, shift, scheduler)
+            if (sampler != "uni_pc") return sigmas(n, steps)
+            val s = sigmas(n, steps + 1); return DoubleArray(s.size - 1) { if (it < s.size - 2) s[it] else s[s.size - 1] }
+        }
     }
     /** the blocks' width: 4B 3072, 9B 4096 */
     private val D = File(dir, "klein.txt").readText().trim().split(Regex("\\s+")).getOrNull(3)?.toIntOrNull() ?: 3072
@@ -84,6 +91,8 @@ class KleinGen(private val dir: File, private val log: (String) -> Unit = {}) : 
         val js = org.json.JSONObject(File(dir, "moss_aux.json").readText()).getJSONObject("tensors")
         for (k in js.keys()) { val e = js.getJSONObject(k); val sh = e.getJSONArray("shape"); shapes[k] = IntArray(sh.length()) { sh.getInt(it) } to e.getLong("offset") }
     }
+    /** [n] rows a part at a time (the first row, how many): the whole of a large picture's do not fit the Java heap beside the rest */
+    private inline fun parts(n: Int, use: (Int, Int) -> Unit) { var r = 0; while (r < n) { val m = minOf(2048, n - r); use(r, m); r += m } }
     private fun lin(name: String, x: FloatArray, m: Int): FloatArray {
         val (sh, off) = shapes["$name.weight"] ?: error("no $name"); val N = sh[0]; val K = sh[1]
         val y = aux.linear(off, -1L, N, K, x, m)
@@ -124,10 +133,11 @@ class KleinGen(private val dir: File, private val log: (String) -> Unit = {}) : 
     class Ref(val lat: FloatArray, val rh: Int, val rw: Int)
     /** [ctx] [S x 7680] -> the denoised latent [128 x gh x gw] (the VAE's batch-normalised, 2 x 2 patched space). With [cfg] > 1 and a
      *  negative context [negCtx] [negS x 7680] each step runs the blocks twice, v = v_neg + cfg (v - v_neg) (a fine-tune that is not
-     *  distilled); the built-in models are distilled to one pass (cfg 1). */
-    fun generate(ctx: FloatArray, S: Int, gh: Int, gw: Int, seed: Long, steps: Int, stop: () -> Boolean, onPreview: (FloatArray) -> Unit,
+     *  distilled); the built-in models are distilled to one pass (cfg 1). [sig] the sigmas ([schedule]), [sampler] one of [FlowSampler]'s. */
+    fun generate(ctx: FloatArray, S: Int, gh: Int, gw: Int, seed: Long, sig: DoubleArray, sampler: String, shift: Double, stop: () -> Boolean, onPreview: (FloatArray) -> Unit,
                  refs: List<Ref> = emptyList(), negCtx: FloatArray? = null, negS: Int = 0, cfg: Float = 1f,
                  init: FloatArray? = null, from: Int = 0, onStep: (Int, Int) -> Unit): FloatArray {
+        val steps = sig.size - 1; val i0 = if (init != null) from else 0
         val guided = cfg > 1.0001f && negCtx != null; val Sm = if (guided) maxOf(S, negS) else S
         val N = gh * gw; val NR = refs.sumOf { it.rh * it.rw }; val N32 = (N + NR + 31) / 32 * 32; val S32 = (Sm + 31) / 32 * 32
         val L = MossGen.rows(S32 + N32); val T = L - N32                  // what the rows' rule adds goes to the text's padding
@@ -149,12 +159,14 @@ class KleinGen(private val dir: File, private val log: (String) -> Unit = {}) : 
         val refEmb = if (NR == 0) FloatArray(0) else FloatArray(NR * D).also { out -> var at = 0
             for (f in refs) { val n = f.rh * f.rw; val tok = FloatArray(n * C); for (c in 0 until C) for (p in 0 until n) tok[p * C + c] = f.lat[c * n + p]
                 System.arraycopy(lin("x_embedder", tok, n), 0, out, at * D, n * D); at += n } }
-        val sig = sigmas(N, steps); val rng = java.util.Random(seed)
+        val rng = java.util.Random(seed)
         val x = FloatArray(C * N) { rng.nextGaussian().toFloat() }; var x0 = x
         // img2img: the flow's noising of the start picture to the step it starts from
         if (init != null) { val sf = sig[from].toFloat(); for (j in x.indices) x[j] = sf * x[j] + (1 - sf) * init[j] }
         val prof = Engine.OpProf()
-        for (i in (if (init != null) from else 0) until steps) {
+        // the release's Euler step is taken as it always was (below); any other sampler from the denoised estimate
+        val fs = if (sampler == "euler") null else FlowSampler(sampler, sig, i0, { FloatArray(C * N) { rng.nextGaussian().toFloat() } }, shift)
+        for (i in i0 until steps) {
             if (stop()) break
             val t0 = System.currentTimeMillis()
             // the time: 256 dims, then the modulations (their order shift, scale, gate; the engine's scale, shift, gate)
@@ -168,24 +180,27 @@ class KleinGen(private val dir: File, private val log: (String) -> Unit = {}) : 
             for (k in intArrayOf(1, 0, 2)) tv.put(ms, k * D, D)
             tv.rewind()
             val tok = FloatArray(N * C); for (c in 0 until C) for (p in 0 until N) tok[p * C + c] = x[c * N + p]
-            val vid = lin("x_embedder", tok, N); val hd = lin("norm_out.linear", st, 1); var tEng = 0L
+            val hd = lin("norm_out.linear", st, 1); var tEng = 0L
             // one pass of the blocks for a text (its embedding te, Se real rows): the velocity [N x C]; half of the bar each when guided
             fun pass(te: FloatArray, Se: Int, half: Int): FloatArray {
-                val seq = seqB.asFloatBuffer(); seq.put(te, 0, Se * D); for (k in 0 until (T - Se) * D) seq.put(0f); seq.put(vid); seq.put(refEmb); while (seq.hasRemaining()) seq.put(0f); seq.rewind()
+                val seq = seqB.asFloatBuffer(); seq.put(te, 0, Se * D); for (k in 0 until (T - Se) * D) seq.put(0f); parts(N) { r, m -> seq.put(lin("x_embedder", tok.copyOfRange(r * C, (r + m) * C), m)) }; seq.put(refEmb); while (seq.hasRemaining()) seq.put(0f); seq.rewind()
                 val e0 = System.currentTimeMillis()
                 Engine.withProgress({ eng!!.progress() }, nb, { b -> onStep(i, if (guided) (half * nb + b) / 2 else b) }) { eng!!.step(seq, tv, cosB.asFloatBuffer(), sinB.asFloatBuffer(), Se, T, T + N + NR, L) }
                 tEng += System.currentTimeMillis() - e0
-                val out = FloatArray(N * D); seq.position(T * D); seq.get(out); seq.rewind()
+                val res = FloatArray(N * C); seq.position(T * D)
+                parts(N) { r0, n -> val out = FloatArray(n * D); seq.get(out)
                 // the last layer: a plain LayerNorm with the time's scale and shift
-                java.util.stream.IntStream.range(0, N).parallel().forEach { r -> var m = 0.0; var q = 0.0; for (c in 0 until D) { val v = out[r * D + c].toDouble(); m += v; q += v * v }; m /= D; q = q / D - m * m
+                java.util.stream.IntStream.range(0, n).parallel().forEach { r -> var m = 0.0; var q = 0.0; for (c in 0 until D) { val v = out[r * D + c].toDouble(); m += v; q += v * v }; m /= D; q = q / D - m * m
                     val k = (1.0 / Math.sqrt(q + 1e-6)).toFloat(); val mf = m.toFloat(); for (c in 0 until D) out[r * D + c] = (out[r * D + c] - mf) * k * (1f + hd[c]) + hd[D + c] }
-                return lin("proj_out", out, N)
+                lin("proj_out", out, n).copyInto(res, r0 * C) }
+                seq.rewind(); return res
             }
             val v = pass(txt, S, 0); prof.add()
             if (guided) { val vn = pass(ntxt!!, negS, 1); prof.add(); for (j in v.indices) v[j] = vn[j] + cfg * (v[j] - vn[j]) }
             onStep(i, nb)
             val dt = (sig[i + 1] - sig[i]).toFloat(); val s = sig[i].toFloat(); val den = FloatArray(C * N)
-            for (c in 0 until C) for (p in 0 until N) { val vv = v[p * C + c]; den[c * N + p] = x[c * N + p] - s * vv; x[c * N + p] += dt * vv }
+            for (c in 0 until C) for (p in 0 until N) { val vv = v[p * C + c]; den[c * N + p] = x[c * N + p] - s * vv; if (fs == null) x[c * N + p] += dt * vv }
+            fs?.step(x, den, i)
             x0 = if (i + 1 < steps) den else x
             if (i + 1 < steps) onPreview(den)
             log("  step ${i + 1}: ${(System.currentTimeMillis() - t0) / 1000.0}s, blocks ${tEng / 1000.0}s" + if (guided) " (cfg $cfg, 2 passes)" else "")

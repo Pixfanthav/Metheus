@@ -472,7 +472,12 @@ open class MainActivity : Activity() {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun afterTextChanged(e: android.text.Editable?) { if (fixedFor.isNotEmpty()) prefs.edit().putString("fixed_prompt_$fixedFor", e.toString()).apply() } }) }
-        val fixedBox = foldBox("fixed", tr(R.string.fixed_prompt), undoRow(fixedEt, field(fixedEt))) { fixedEt.text.toString() }
+        // the templates: a row of them under the prompt; before there is one, a line in the fixed prompt's box makes the first
+        lateinit var tplDraw: () -> Unit; var tplMoved: () -> Unit = {}
+        val tplFirst = note("+ " + tr(R.string.tpl_add), 14f).apply { minHeight = px(44); gravity = Gravity.CENTER_VERTICAL; setPadding(px(6), px(6), px(6), px(6)); background = ripple(round(Color.TRANSPARENT, 10), 10); setOnClickListener { templateEdit(null) { tplDraw(); tplMoved() } } }
+        val (tplRow, tplRowDraw) = templateRow { tplMoved() }
+        tplDraw = { tplRowDraw(); tplFirst.visibility = if (templates().isEmpty()) View.VISIBLE else View.GONE }; tplDraw()
+        val fixedBox = foldBox("fixed", tr(R.string.fixed_prompt), LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(undoRow(fixedEt, field(fixedEt))); addView(tplFirst) }) { fixedEt.text.toString() }
         // How long the prompt is, counted with the model's own tokenizer as it is typed. The limit is the text rows
         // of the chosen shape (the image rows a shape leaves unused carry text too, so it differs by ratio) less
         // the chat template's closing tokens: what is over it never reaches the picture.
@@ -488,8 +493,7 @@ open class MainActivity : Activity() {
         val counter = java.util.concurrent.Executors.newSingleThreadExecutor()
         var tok: QwenTok? = null
         // what goes to the model: the fixed prompt (when the model is a picture model) and the typed text together, as withFixed joins them
-        fun sent(): String { val f = if (loraModel == "yue") "" else fixedEt.text.toString().trim(); val t = promptEt.text.toString()
-            return when { f.isEmpty() -> t; t.trim().isEmpty() -> f; else -> "$f, $t" } }
+        fun sent() = withFixed(loraModel, promptEt.text.toString())
         fun count() { val text = sent()
             counter.execute {
                 val t = tok ?: runCatching { QwenTok(File(models.root, "tok")) }.getOrNull()?.also { tok = it } ?: return@execute
@@ -506,6 +510,7 @@ open class MainActivity : Activity() {
             override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
             override fun onTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {} })
         // the fixed prompt counts too (typed in, or another model's put in its box)
+        tplMoved = { count() }
         fixedEt.addTextChangedListener(object : android.text.TextWatcher {
             override fun afterTextChanged(e: android.text.Editable?) { count() }
             override fun beforeTextChanged(c: CharSequence?, a: Int, b: Int, d: Int) {}
@@ -615,7 +620,11 @@ open class MainActivity : Activity() {
             .ifEmpty { if (uiPreview || noModels) models.offered().filter { it.isModel }.ifEmpty { listOf(Models.Pack("krea", "Krea 2 Turbo", true, emptyList()), Models.Pack("anima", "Anima Turbo", true, emptyList())) }
                        else emptyList() }
         // the saved model when it can draw, else the first that can (a pack kept without its built-in model and no fine-tune cannot)
-        var modelId = installed.firstOrNull { it.id == prefs.getString("model", "") && usable(it) }?.id ?: installed.firstOrNull { usable(it) }?.id ?: installed.first().id
+        val asked = prefs.getString("model", "").orEmpty(); val can = installed.filter { usable(it) }.map { it.id }
+        var modelId = standIn(asked, can) ?: installed.first().id
+        // another model than the one asked for is never opened without a word
+        if (modelId != asked && asked.isNotEmpty() && can.isNotEmpty() && !uiPreview) { prefs.edit().putString("model", modelId).apply()
+            Logs.add("model $asked is not here: $modelId opened"); val said = tr(R.string.model_stand_in, ModelKind.of(asked)?.full ?: asked, ModelKind.of(modelId)?.full ?: modelId); window.decorView.post { status(said) } }
         // the prompt box holds a song's style for YuE2 and the picture's prompt for the image models: each kept apart, swapped as the model changes
         var textKey = promptKey(modelId)
         trSet = true; promptEt.setText(prefs.getString(textKey, "")); trSet = false
@@ -661,6 +670,7 @@ open class MainActivity : Activity() {
             negBox?.visibility = if (modelId == "yue" || modelId == "mage") View.GONE else View.VISIBLE
             fixedBox.visibility = negBox?.visibility ?: (if (modelId == "yue" || modelId == "mage") View.GONE else View.VISIBLE)
             if (fixedFor != modelId) { fixedFor = ""; fixedEt.setText(prefs.getString("fixed_prompt_$modelId", "")); fixedFor = modelId; foldRefresh["fixed"]?.invoke() }
+            tplDraw()
             trBtn.visibility = if (modelId == "yue" && trOrig == null) View.GONE else View.VISIBLE      // songs are not translated
             promptEt.hint = if (modelId == "yue") tr(R.string.style_tags_e_g_pop_female)
                 else tr(if (modelId == "mage") R.string.tool_what_edit else R.string.describe_the_picture_in_english)
@@ -999,7 +1009,7 @@ open class MainActivity : Activity() {
                 addView(field(promptEt).apply { setPadding(paddingLeft, paddingTop, paddingRight, px(34)) })
                 addView(lenTv, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.BOTTOM).apply { leftMargin = px(14); bottomMargin = px(10) })
                 addView(trBtn, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.BOTTOM).apply { rightMargin = px(10); bottomMargin = px(6) })
-            }), lyricsBox, negBox).toTypedArray()),
+            }), tplRow, lyricsBox, negBox).toTypedArray()),
             card(*listOfNotNull(stepsTv, stepsSb, line(field(seedEt), seedBtn), countRow, scoutBtn, fromPicture, ratioLine, ratioRow, lockSw, sizeSb, sizeSbH, loraBtn!!, refBoxV!!, startModeRow!!, imgStartBtn.takeIf { modelId != "mage" }, startThumbs.takeIf { modelId != "mage" }, keepRow!!, denoiseBtn!!, maskBtn!!, fitBtn!!, yueLenBtn!!).toTypedArray()))),
             *(if (nodeScreen) listOfNotNull(extendedDrawer()) else listOfNotNull(memTv, songBox, grid, albumRow, img, lockTv, askTv, reportTv!!, pager, saveRow, upRow, saveAllBtn, extendedDrawer().takeIf { Advanced.on && modelId != "mage" })).toTypedArray()).toTypedArray()))
         if (!prefs.contains("auto_save")) askSaveMode()
@@ -1011,11 +1021,14 @@ open class MainActivity : Activity() {
     internal val nodeScreen get() = NODE_GRAPH && Advanced.on && Advanced.nodeGraph
     /** where the prompt box's text is kept: a song's style apart from the image models' prompt */
     internal fun promptKey(model: String) = if (model == "yue") "yue_style" else "prompt"
-    /** a model's fixed prompt (the box over the prompt), "" when none */
-    internal fun fixedPrompt(model: String) = if (model == "yue") "" else prefs.getString("fixed_prompt_$model", "")!!.trim()
-    /** the prompt a picture is made with: the model's fixed prompt, then what was typed */
-    internal fun withFixed(model: String, typed: String): String { val f = fixedPrompt(model)
-        return when { f.isEmpty() -> typed; typed.isEmpty() -> f; else -> "$f, $typed" } }
+    /** a model's fixed prompt (the box over the prompt) and the templates that are on, "" when none */
+    internal fun fixedPromptOff(model: String) = model == "yue"
+    internal fun fixedPrompt(model: String, called: Set<String> = emptySet()) = if (fixedPromptOff(model)) "" else prefs.getString("fixed_prompt_$model", "")!!.trim().let { f -> val t = templatesOn(model, called).map { it.text }.filter { it.isNotEmpty() }; if (t.isEmpty()) f else Template.join(listOf(f) + t) }
+    /** what the templates that are on put after the prompt, "" when nothing */
+    internal fun fixedTail(model: String, called: Set<String> = emptySet()) = if (fixedPromptOff(model)) "" else Template.join(templatesOn(model, called).map { it.tail })
+    /** the prompt a picture is made with: the model's fixed prompt, what was typed, then the templates' ends; a template's keyword in what was typed calls it */
+    internal fun withFixed(model: String, typed: String): String { if (fixedPromptOff(model)) return typed
+        val (t, c) = Template.called(templates(), typed); return Template.around(fixedPrompt(model, c), t, fixedTail(model, c)) }
     /** [box] with undo / redo for [et] on its top edge at the right: away from the translate button, so neither is hit for the other */
     internal fun undoRow(et: EditText, box: View): View {
         fun btn(icon: Int, d: Int) = android.widget.ImageView(this).apply { setImageResource(icon); imageTintList = android.content.res.ColorStateList.valueOf(INK)
@@ -1211,7 +1224,7 @@ open class MainActivity : Activity() {
         internal const val PICK_MOSS_REF = 49
         internal const val PICK_GRAPH_IMAGE = 44
         internal const val SAVE_AS = 48
-        const val REPO_URL = "https://github.com/Pixfanthav/Kroma"     // the public source repository
+        const val REPO_URL = "https://github.com/Pixfanthav/Metheus"     // the public source repository
         // Krea 2 Community License 3.1(b): a distributed model's name starts with "Krea". One name per chip:
         // each chip's set is its own compiled model.
         /** the built-in Anima's version, shown in its name (people training LoRAs need to know it) */
